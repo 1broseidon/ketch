@@ -10,7 +10,7 @@ A stateless CLI for web search, code search, library docs, and scraping — one 
 
 Most research tooling for agents means wiring up several provider SDKs, each with its own auth and response shape. ketch collapses that into one binary with three research surfaces:
 
-- `ketch search` — web search, no API key required (Brave, DuckDuckGo, SearXNG, Exa, Firecrawl, Keenable, Tavily, TinyFish, Parallel, SerpBase, Serply, or You.com)
+- `ketch search` — web search that works out of the box, no API key needed: the default `auto` chain uses the keyless providers (DuckDuckGo, Exa, Firecrawl, Keenable, Parallel, You.com). Add a key for Brave, Tavily, TinyFish, SerpBase or Serply, or point it at your own SearXNG or Degoog instance
 - `ketch code` — grep real OSS source across public repos (Grep, Sourcegraph, or GitHub Code Search)
 - `ketch docs` — answers from documentation, no API key: it searches the web for the question and reads the first result that is a readable document, or answers offline from a library you indexed with `ketch docs index` (or Context7's curated snippets with `-b context7`)
 
