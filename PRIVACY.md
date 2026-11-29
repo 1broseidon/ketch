@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 17 November 2026_
+_Last updated: 29 November 2026_
 
 ketch is a command-line tool that runs entirely on your own machine. The ketch
 project runs no servers, offers no accounts, and collects no data about you or

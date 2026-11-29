@@ -77,7 +77,8 @@ background crawls) stay CLI-only, same as the MCP server.
 
 On pi 1.3.0, all six tools use compact call and result cards rather than a raw
 JSON dump. Search shows titles, domains and snippets; scrape shows page titles,
-URLs and a short content preview; code/docs retain repository or library context.
+URLs and a short content preview; code shows the repository, docs the page and
+section each result came from (a Context7 result its library ID).
 Crawl reports page counts, errors and stop reasons; tags show counts and write
 confirmations. Warnings and per-page failures remain visible. Previews show at
 most four entries, with bounded one-line snippets.
