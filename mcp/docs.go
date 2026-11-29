@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/1broseidon/ketch/decide"
 	"github.com/1broseidon/ketch/docs"
 	"github.com/1broseidon/ketch/internal/configbase"
 	"github.com/1broseidon/ketch/internal/docsfetch"
@@ -28,8 +27,6 @@ type DocsInput struct {
 	Page int `json:"page,omitempty" jsonschema:"with section: page number when longer than tokens (default 1; see hint)"`
 	// Offline uses only the local index and makes no network requests.
 	Offline bool `json:"offline,omitempty" jsonschema:"use only the local index, no network (missing library is not_found)"`
-	// Decisions picks the decision provider for this call.
-	Decisions string `json:"decisions,omitempty" jsonschema:"decision provider when no library is named"`
 }
 
 // DocsOutput is the output schema for the "docs" tool. Results is populated
@@ -66,14 +63,8 @@ type DocsOutput struct {
 	DefinedIn []docs.DefinedIn `json:"defined_in,omitempty"`
 	// IndexedNear are the indexed libraries near a library value that
 	// named none, the roots to pass as library next.
-	IndexedNear []docs.NearLibrary `json:"indexed_near,omitempty"`
-	Note        string             `json:"note,omitempty"`
-	// Decisions, PassedOver and Next are a decided answer's: the
-	// provider used, the results read or tried and not printed, and what
-	// to read next.
-	Decisions    *docs.DecisionUse   `json:"decisions,omitempty"`
-	PassedOver   []docs.PagePassed   `json:"passed_over,omitempty"`
-	Next         []docs.NextStep     `json:"next,omitempty"`
+	IndexedNear  []docs.NearLibrary  `json:"indexed_near,omitempty"`
+	Note         string              `json:"note,omitempty"`
 	Results      []docs.Result       `json:"results,omitempty"`
 	Outline      []docs.OutlineEntry `json:"outline,omitempty"`
 	OutlineMore  []docs.OutlineMore  `json:"outline_more,omitempty"`
@@ -94,7 +85,7 @@ func fromOutcome(o docs.Outcome) DocsOutput {
 	return DocsOutput{
 		Library: f.Library, Scope: f.Scope, Version: f.Version, Index: f.Index, Read: f.Read, Skipped: f.Skipped, Widened: f.Widened,
 		NotOnPages: f.NotOnPages, NotInIndex: f.NotInIndex, OutsideScope: f.OutsideScope, Origin: f.Origin, Stale: f.Stale,
-		DefinedIn: f.DefinedIn, IndexedNear: f.IndexedNear, Note: f.Note, Decisions: f.Decisions, PassedOver: f.PassedOver, Next: f.Next, Results: o.Results, Outline: o.Outline,
+		DefinedIn: f.DefinedIn, IndexedNear: f.IndexedNear, Note: f.Note, Results: o.Results, Outline: o.Outline,
 		OutlineMore: o.OutlineMore, OtherResults: o.OtherResults, Hint: docs.Hint(docs.HintMCP, o), Matches: o.Matches, Backend: f.Backend,
 	}
 }
@@ -134,11 +125,7 @@ func (s *Server) registerDocsTool() {
 		}
 		// Search takes the budget and limit only when given, and its own
 		// defaults otherwise.
-		decisions, err := docsDecisions(in.Decisions)
-		if err != nil {
-			return nil, DocsOutput{}, err
-		}
-		ctx = docs.WithLocalOptions(ctx, docs.LocalOptions{Tokens: max(in.Tokens, 0), Limit: max(in.Limit, 0), Hint: docs.HintMCP, Offline: in.Offline, Decisions: decisions})
+		ctx = docs.WithLocalOptions(ctx, docs.LocalOptions{Tokens: max(in.Tokens, 0), Limit: max(in.Limit, 0), Hint: docs.HintMCP, Offline: in.Offline})
 
 		if in.Resolve {
 			// Library matches carry IDs, not URLs: there is nothing to
@@ -180,19 +167,6 @@ func (s *Server) registerDocsTool() {
 		out.Warnings = diagnostics.values()
 		return nil, out, nil
 	})
-}
-
-// docsDecisions is a call's decisions value, checked: "" leaves the
-// docs_decisions setting.
-func docsDecisions(value string) (string, error) {
-	if value == "" {
-		return "", nil
-	}
-	v, err := decide.Normalize(value)
-	if err != nil {
-		return "", errf(kindValidation, "decisions: %v", err)
-	}
-	return v, nil
 }
 
 // validQuery checks a docs call that asks a question (no section): it
@@ -344,15 +318,14 @@ func docsInputSchema() *jsonschema.Schema {
 	backends := docs.AvailableBackends()
 	libNames := strings.Join(docs.LibraryProviderNames(), ", ")
 	return inputSchema[DocsInput](map[string]string{
-		"query":     "docs question, or with resolve a package name or docs URL (never a question); omitted with section",
-		"backend":   "docs backend: " + configbase.JoinNames(backends) + " (default: search)",
-		"library":   docs.WithLibraryHelp("library to answer from (search/context7)"),
-		"tokens":    "token budget for " + strings.Join(docs.LibraryProviderNames(), " and ") + " (default 4000; leave unset for search)",
-		"section":   "read one section in full: url#anchor or page URL from the local index or page cache (no query; paged by tokens)",
-		"offline":   "use only the local index, no network (missing library is not_found)",
-		"decisions": "decision provider when no library is named: " + configbase.JoinNames(decide.Values()) + " (default: configured docs_decisions)",
-		"page":      "with section: page number when longer than tokens (default 1; see hint)",
-		"resolve":   "resolve a package name or docs URL instead of answering (" + libNames + "); never a question; empty query lists indexed libraries",
+		"query":   "docs question, or with resolve a package name or docs URL (never a question); omitted with section",
+		"backend": "docs backend: " + configbase.JoinNames(backends) + " (default: search)",
+		"library": docs.WithLibraryHelp("library to answer from (search/context7)"),
+		"tokens":  "token budget for " + strings.Join(docs.LibraryProviderNames(), " and ") + " (default 4000; leave unset for search)",
+		"section": "read one section in full: url#anchor or page URL from the local index or page cache (no query; paged by tokens)",
+		"offline": "use only the local index, no network (missing library is not_found)",
+		"page":    "with section: page number when longer than tokens (default 1; see hint)",
+		"resolve": "resolve a package name or docs URL instead of answering (" + libNames + "); never a question; empty query lists indexed libraries",
 	})
 }
 

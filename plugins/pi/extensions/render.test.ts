@@ -60,10 +60,9 @@ test("docs results from search show the page they came from, Context7's their li
 	assert.doesNotMatch(text, /\n   https:\/\/docs.example.org\/\n/);
 });
 
-test("a docs call that reads a section shows the section and decisions", () => {
+test("a docs call that reads a section shows the section", () => {
 	const section = "https://docs.example.org/guides/routing#by-probability";
 	assert.equal(callSummary("docs", { section }), `section=${section}`);
-	assert.equal(callSummary("docs", { query: "routing", decisions: "off" }), "routing · decisions=off");
 	const theme = { fg: (_color: string, s: string) => s, bold: (s: string) => s };
 	assert.equal(renderers("docs").renderCall!({ section } as never, theme as never, {} as never).render(200).join("").trim(), `ketch docs section=${section}`);
 });

@@ -60,18 +60,14 @@ per-call options of the MCP tools in [`mcp/`](../../mcp/), except that
 | --- | --- | --- |
 | `ketch_search` | `ketch search` | `query`, `backend`, `multi`, `random`, `limit`, `searxng_url`, `scrape`, `trim`, `max_chars`, `tag` |
 | `ketch_code` | `ketch code` | `query`, `backend`, `lang`, `repo`, `regexp`, `limit`, `tag` |
-| `ketch_docs` | `ketch docs` | `query`, `backend`, `library`, `section`, `tokens`, `limit`, `resolve`, `tag`, `decisions` |
+| `ketch_docs` | `ketch docs` | `query`, `backend`, `library`, `section`, `tokens`, `limit`, `resolve`, `tag` |
 | `ketch_scrape` | `ketch scrape` | `url` or `urls`, `selector`, `raw`, `force_browser`, `no_llms_txt`, `trim`, `max_chars`, `no_cache`, `concurrency`, `tag` |
 | `ketch_crawl` | `ketch crawl` | `url`, `depth`, `sitemap`, `allow`, `deny`, `max_pages`, `max_chars`, `no_cache`, `tag` |
 | `ketch_tag` | `ketch tag …` | `operation` (add/show/list/remove), `tag`, `urls`, `limit` |
 
 Config-level settings — API keys, cache TTL, browser binary, cookies, User-Agent
 — are not tool params, exactly as over MCP. The operator sets them once with
-`ketch config set`; the agent consumes them. So it is with `ketch_docs`'
-decision provider: `decisions` picks one per call, but an operator's
-`docs_decisions off` holds against it, the per-call token cap
-(`docs_decisions_tokens`) has no parameter, and a page read with the
-operator's cookies is never sent to the provider.
+`ketch config set`; the agent consumes them.
 
 **Command** — `/ketch-doctor` runs `ketch doctor` and shows the report as a
 notification. Operator actions (`config`, `cache`, `browser install`,

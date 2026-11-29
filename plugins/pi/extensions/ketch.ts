@@ -139,12 +139,6 @@ const DocsParams = Type.Object({
 		}),
 	),
 	tag: Type.Optional(Type.String({ description: "bookmark results under this tag (not with resolve)" })),
-	decisions: Type.Optional(
-		Type.String({
-			description:
-				"decision provider when no library is named: a provider by name, auto or off (default: configured docs_decisions)",
-		}),
-	),
 });
 
 const ScrapeParams = Type.Object({
@@ -485,7 +479,6 @@ export function docsArgs(p: DocsInput): string[] {
 	flag(args, "--limit", p.limit);
 	toggle(args, "--resolve", p.resolve);
 	flag(args, "--tag", p.tag);
-	flag(args, "--decisions", p.decisions);
 	return p.section ? args : positional(args, p.query ?? "");
 }
 

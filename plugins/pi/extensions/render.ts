@@ -35,7 +35,7 @@ export function callSummary(surface: Surface, args: unknown): string {
 		: first(p.query, p.url, array(p.urls).length ? `${array(p.urls).length} URLs` : "");
 	// section is the whole target of a docs call that reads one section: shown
 	// at a URL's length, not an option's.
-	const options = ["section", "backend", "repo", "lang", "library", "limit", "depth", "max_pages", "max_chars", "tag", "decisions"]
+	const options = ["section", "backend", "repo", "lang", "library", "limit", "depth", "max_pages", "max_chars", "tag"]
 		.filter(key => p[key] !== undefined && !(surface === "tag" && key === "tag"))
 		.map(key => `${key}=${preview(p[key], key === "section" ? 160 : 50)}`);
 	for (const key of ["multi", "random"]) if (Array.isArray(p[key])) options.push(`${key}=${array(p[key]).map(scalar).join(",")}`);

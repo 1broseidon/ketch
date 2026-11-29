@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/1broseidon/ketch/decide"
 	"github.com/1broseidon/ketch/health"
 	config "github.com/1broseidon/ketch/internal/configbase"
 	"github.com/1broseidon/ketch/internal/failure"
@@ -133,14 +132,6 @@ type SearchFirst struct {
 	// resolveName resolves the library a request names (resolveNamed
 	// when nil); tests give a fixed answer.
 	resolveName func(ctx context.Context, req sfRequest) sfResolved
-	// decisions is the decision provider a setting selects ("" for the
-	// configured docs_decisions; decide.Choose): nil asks none, as a
-	// backend built without a config does.
-	decisions func(setting string) (decide.Provider, decide.Decider, bool, error)
-	// decisionsTokens is the decisions budget in input tokens per call
-	// (docs_decisions_tokens; decide_budget.go): 0, as a backend built
-	// without a config has, for unlimited.
-	decisionsTokens int
 }
 
 // sfDefaultTTL is the page cache's TTL when cache_ttl does not parse, as
@@ -165,27 +156,7 @@ func newSearchFirstFromConfig(c *config.Config, deps Deps) *SearchFirst {
 	if os.Getenv("KETCH_DOCS_TRACE") != "" {
 		s.trace = os.Stderr
 	}
-	s.decisions = decisionsFrom(*c)
-	s.decisionsTokens = DefaultDecisionsTokens
-	if n, err := ParseDecisionsTokens(c.DocsDecisionsTokens); err == nil {
-		s.decisionsTokens = n
-	}
 	return s
-}
-
-// decisionsFrom is the decision provider a call's setting selects under
-// config c: the per-call setting, else docs_decisions. An operator's off is
-// final: a per-call value other than off is errDecisionsOff.
-func decisionsFrom(c config.Config) func(setting string) (decide.Provider, decide.Decider, bool, error) {
-	return func(setting string) (decide.Provider, decide.Decider, bool, error) {
-		if operator, err := decide.Normalize(c.DocsDecisions); err == nil && operator == decide.Off && setting != "" && setting != decide.Off {
-			return decide.Provider{}, nil, false, errDecisionsOff
-		}
-		if setting == "" {
-			setting = c.DocsDecisions
-		}
-		return decide.Choose(&c, setting)
-	}
 }
 
 var (
@@ -378,9 +349,6 @@ type sfRequest struct {
 	// in a bare question): used when resolve confirms its version, read as
 	// ordinary words when it does not, never a refusal.
 	guessed bool
-	// dec is the decision provider a question that names no library asks
-	// (decide_flow.go); nil for none.
-	dec *decision
 }
 
 // pinnedSpec is the library a question pins with a spec of its own
@@ -416,17 +384,10 @@ func (s *SearchFirst) answer(ctx context.Context, req sfRequest) Outcome {
 	tr.path = "search"
 	TraceFrom(ctx).setPath(tr.path)
 	near := s.near(req)
-	req.dec = s.decisionFor(req)
-	if !req.dec.usable() {
-		// An answer with decisions is never kept: a repeat asks again.
-		if o, ok := s.fromRead(ctx, req, tr); ok {
-			return withNear(withDecisionNote(withRelease(o, req), req.dec.note()), req.library, near)
-		}
+	if o, ok := s.fromRead(ctx, req, tr); ok {
+		return withNear(withRelease(o, req), req.library, near)
 	}
 	o := withRelease(s.fromSearch(ctx, req, tr), req)
-	if req.dec != nil && o.Decisions == nil {
-		o = withDecisionNote(o, req.dec.note())
-	}
 	tr.fellOver = tr.domains > 1
 	for _, f := range []struct {
 		on   bool
@@ -443,7 +404,7 @@ func (s *SearchFirst) answer(ctx context.Context, req sfRequest) Outcome {
 // words (markRelease); o as it is for a request that names a library or
 // pins a version.
 func withRelease(o Outcome, req sfRequest) Outcome {
-	if req.library != "" || req.spec.version != "" && !req.guessed || o.Decisions != nil {
+	if req.library != "" || req.spec.version != "" && !req.guessed {
 		return o
 	}
 	if r, ok := questionRelease(req.query); ok {
@@ -870,7 +831,6 @@ func (s *SearchFirst) readSite(ctx, cctx context.Context, site sfSite, prof *sit
 		return s.noPageRead(ctx, cctx, site, p, fails, disallowed, selfFail), sfRead{}
 	}
 	o := s.answerRead(ctx, p, req, origin, widen)
-	o.readPages = append(slices.Clone(p.exact), p.wide...)
 	r := readOf(p)
 	r.Version, r.Pin = req.version, req.spec.version
 	r.Origin = origin.text
