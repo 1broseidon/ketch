@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -49,8 +50,17 @@ func defaultTagDB() *tagDB {
 // result, so it is worth a real wait for a concurrent writer to finish.
 const defaultOpenTimeout = time.Second
 
+var testTagOpenTimeout atomic.Int64
+
+func currentTagOpenTimeout() time.Duration {
+	if d := testTagOpenTimeout.Load(); d > 0 {
+		return time.Duration(d)
+	}
+	return defaultOpenTimeout
+}
+
 func (s *tagDB) transaction(write bool, fn func(*bolt.Tx) error) error {
-	return s.transactionTimeout(write, defaultOpenTimeout, fn)
+	return s.transactionTimeout(write, currentTagOpenTimeout(), fn)
 }
 
 // transactionTimeout is transaction with an explicit lock-wait budget.

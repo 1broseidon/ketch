@@ -454,7 +454,8 @@ func TestKeylessGoByName(t *testing.T) {
 // TestMain runs the package's tests without crates.io's request spacing:
 // they read recorded fixtures, not crates.io (TestTurnsSpacing checks it).
 func TestMain(m *testing.M) {
-	cratesGap = 0
+	restore := SetRetryWaitsForTest(patientWait, defaultRetryWait, 0)
+	defer restore()
 	// No test reads the user's local docs index: the auto chain asks it
 	// first. Tests of the index set their own.
 	dir, err := os.MkdirTemp("", "ketch-docs-tests-")

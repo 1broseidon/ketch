@@ -40,6 +40,8 @@ func TestStoreHoldsNoLockBetweenOperations(t *testing.T) {
 // the MCP server needs: a lock held elsewhere costs one call, never the
 // server's lifetime.
 func TestStoreRecoversWhenAnotherHolderReleases(t *testing.T) {
+	prev := testPageOpenTimeout.Swap(int64(150 * time.Millisecond))
+	t.Cleanup(func() { testPageOpenTimeout.Store(prev) })
 	c := newTestCache(t, time.Hour)
 	url := "https://example.test/held"
 	path := c.store.(*BBoltStore).path

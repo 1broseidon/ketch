@@ -16,7 +16,8 @@ import (
 
 // DDG searches DuckDuckGo's HTML interface.
 type DDG struct {
-	client *http.Client
+	client    *http.Client
+	retryWait time.Duration
 }
 
 // NewDDG creates a new DuckDuckGo search backend.
@@ -86,7 +87,15 @@ func (d *DDG) fetchResults(ctx context.Context, query string) (*http.Response, e
 		if resp.StatusCode != http.StatusAccepted {
 			return nil, fmt.Errorf("ddg returned status %d", resp.StatusCode)
 		}
-		time.Sleep(500 * time.Millisecond)
+		wait := d.retryWait
+		if wait <= 0 {
+			wait = 500 * time.Millisecond
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return nil, fmt.Errorf("ddg request cancelled: %w", ctx.Err())
+		}
 	}
 	return nil, fmt.Errorf("ddg rate limited after retries")
 }

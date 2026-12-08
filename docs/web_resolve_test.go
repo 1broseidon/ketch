@@ -1276,7 +1276,7 @@ func (f *slowFetcher) FetchPage(ctx context.Context, u string) (PageContent, err
 // more for FetchPage), and the good project's roots are verified while it
 // hangs instead of after.
 func TestResolveHangingHomepageDoesNotSinkOthers(t *testing.T) {
-	f := &slowFetcher{fakeFetcher: gizmoFetcher(), hang: "junk.example", slow: "https://docs.gizmo.dev/", delay: 1200 * time.Millisecond}
+	f := &slowFetcher{fakeFetcher: gizmoFetcher(), hang: "junk.example", slow: "https://docs.gizmo.dev/", delay: 300 * time.Millisecond}
 	f.raw["https://gizmo.dev/"] = html(`<!doctype html><html><head><title>Gizmo</title></head><body><a href="https://docs.gizmo.dev/">Docs</a><a href="https://github.com/gizmo-org/gizmo">GitHub</a></body></html>`)
 	pkgs := &fakePkgs{pkgs: map[string]pkgInfo{
 		"npm:gizmo":    {eco: ecoNPM, name: "gizmo", homepage: "https://gizmo.dev/", repoURL: "https://github.com/gizmo-org/gizmo", repo: repo("gizmo-org", "gizmo")},
@@ -1284,9 +1284,9 @@ func TestResolveHangingHomepageDoesNotSinkOthers(t *testing.T) {
 	}}
 	repos := &fakeRepos{repos: map[repoKey]repoInfo{repo("gizmo-org", "gizmo"): {homepage: "https://gizmo.dev", stars: 40000}}}
 	w := resolverWeb(f, pkgs, repos, nil)
-	// The good root's verification (1.2s) overlaps the hanging homepage's
-	// probe (2s); one after the other they would overrun the 2.8s budget.
-	w.probeTimeout, w.resolveTimeout, w.candidateWait = 2*time.Second, 2800*time.Millisecond, 100*time.Millisecond
+	// The good root's verification (300ms) overlaps the hanging homepage's
+	// probe (500ms); one after the other they would overrun the 700ms budget.
+	w.probeTimeout, w.resolveTimeout, w.candidateWait = 500*time.Millisecond, 700*time.Millisecond, 25*time.Millisecond
 	// Where one library is needed, the pick stands, noting what was not
 	// checked: a dead junk homepage must not sink the name.
 	start := time.Now()

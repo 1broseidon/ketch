@@ -41,7 +41,7 @@ jobs:
       - name: Lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: latest
+          version: v2.15.0
 
   test:
     strategy:
@@ -60,8 +60,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Test
+      - name: Test (race)
+        if: runner.os != 'Windows'
+        run: go test -race ./...
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
         run: go test ./...
+
+      - name: Test bench build tag
+        run: go test -tags bench ./httpx/...
 
   pi:
     runs-on: ubuntu-latest

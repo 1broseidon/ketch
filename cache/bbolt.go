@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync/atomic"
 	"time"
 
 	"github.com/1broseidon/ketch/internal/boltfile"
@@ -34,6 +35,15 @@ var pageBuckets = [][]byte{bucketName, freshnessBucket, metaBucket}
 // process's transaction. Transactions last milliseconds, so a second is a
 // generous wait; past it the operation behaves as a miss, never an outage.
 const pageOpenTimeout = time.Second
+
+var testPageOpenTimeout atomic.Int64
+
+func currentPageOpenTimeout() time.Duration {
+	if d := testPageOpenTimeout.Load(); d > 0 {
+		return time.Duration(d)
+	}
+	return pageOpenTimeout
+}
 
 // The expiry sweep runs at most once per sweepInterval across every process
 // sharing the file. One write visits at most sweepScan keys and removes at
@@ -95,7 +105,7 @@ func newBBoltStore(path string, readOnly bool) *BBoltStore {
 }
 
 func (s *BBoltStore) tx(write bool, fn func(*bolt.Tx) error) error {
-	return boltTx(s.path, "cache db", write, pageOpenTimeout, pageBuckets, fn)
+	return boltTx(s.path, "cache db", write, currentPageOpenTimeout(), pageBuckets, fn)
 }
 
 // tightenDBPermissions makes the cache file private (boltfile.TightenPermissions).

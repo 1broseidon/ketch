@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -78,7 +79,7 @@ func newPkgClient(client *http.Client) *pkgClient {
 		timeout: apiCallTimeout,
 
 		pkgsiteSlot: newTurns(0),
-		cratesSlot:  newTurns(cratesGap),
+		cratesSlot:  newTurns(currentCratesGap()),
 	}
 }
 
@@ -243,7 +244,7 @@ func (c *pkgClient) getPatient(ctx context.Context, slot *turns, what, u string,
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	defer release()
-	wait := cmp.Or(c.retryWait, patientWait)
+	wait := cmp.Or(c.retryWait, currentPatientWait())
 	attempts := patientAttempts
 	if speculative(ctx) {
 		attempts = 1 // a lean reading: its failure vetoes nothing, so it waits for nothing
@@ -270,9 +271,35 @@ func (c *pkgClient) getPatient(ctx context.Context, slot *turns, what, u string,
 }
 
 // cratesGap spaces crates.io requests: its crawler policy asks for at most
-// one a second. A variable only so tests over recorded fixtures need not
-// wait it out.
-var cratesGap = time.Second
+// one a second.
+const cratesGap = time.Second
+
+type retryWaits struct {
+	patient, retry, crates time.Duration
+}
+
+var testRetryWaits atomic.Pointer[retryWaits]
+
+// SetRetryWaitsForTest overrides package-registry retry and rate-limit waits
+// for tests and returns a restore function.
+func SetRetryWaitsForTest(patient, retry, crates time.Duration) func() {
+	prev := testRetryWaits.Swap(&retryWaits{patient: patient, retry: retry, crates: crates})
+	return func() { testRetryWaits.Store(prev) }
+}
+
+func currentPatientWait() time.Duration {
+	if w := testRetryWaits.Load(); w != nil {
+		return w.patient
+	}
+	return patientWait
+}
+
+func currentCratesGap() time.Duration {
+	if w := testRetryWaits.Load(); w != nil {
+		return w.crates
+	}
+	return cratesGap
+}
 
 // turns takes turns at one service: one request at a time, and at least
 // gap between the starts of two. A nil *turns takes no turns.
@@ -493,6 +520,9 @@ func transientStatus(code int) bool {
 func retryWait(h http.Header) time.Duration {
 	if n, err := strconv.Atoi(strings.TrimSpace(h.Get("Retry-After"))); err == nil && n >= 0 {
 		return min(time.Duration(n)*time.Second, maxRetryWait)
+	}
+	if w := testRetryWaits.Load(); w != nil {
+		return w.retry
 	}
 	return defaultRetryWait
 }

@@ -37,6 +37,8 @@ func TestTagsPathUsesNativeConfigDirectoryAndExplicitOverride(t *testing.T) {
 }
 
 func TestTagIndexRecoversAfterItsOwnFileLockIsReleased(t *testing.T) {
+	prev := testTagOpenTimeout.Swap(int64(150 * time.Millisecond))
+	t.Cleanup(func() { testTagOpenTimeout.Store(prev) })
 	index := newTestCache(t, time.Hour)
 	url := "https://example.test/docs"
 	if err := index.TagResult("project", url, url, "Docs", "Project docs"); err != nil {

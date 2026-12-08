@@ -3,12 +3,14 @@ package search
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestFeatureBraveSearchParses(t *testing.T) {
@@ -233,7 +235,7 @@ func TestFeatureDDGRetryOn202(t *testing.T) {
 	}))
 	defer server.Close()
 
-	d := &DDG{client: &http.Client{Transport: &rewriteTransport{base: http.DefaultTransport, target: server.URL}}}
+	d := &DDG{client: &http.Client{Transport: &rewriteTransport{base: http.DefaultTransport, target: server.URL}}, retryWait: time.Millisecond}
 	results, err := d.Search(context.Background(), "test", 5)
 	if err != nil {
 		t.Fatalf("Search error after retries: %v", err)
@@ -243,6 +245,22 @@ func TestFeatureDDGRetryOn202(t *testing.T) {
 	}
 	if attempts.Load() < 3 {
 		t.Errorf("expected at least 3 attempts, got %d", attempts.Load())
+	}
+}
+
+func TestFeatureDDGRetryRespectsCancel(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	d := &DDG{client: &http.Client{Transport: &rewriteTransport{base: http.DefaultTransport, target: server.URL}}, retryWait: 5 * time.Second}
+	_, err := d.Search(ctx, "test", 5)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Search error = %v, want context.DeadlineExceeded", err)
 	}
 }
 

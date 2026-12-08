@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/1broseidon/ketch/config"
 	"github.com/1broseidon/ketch/docs"
@@ -110,6 +111,7 @@ func docsEnv(t *testing.T, rt http.RoundTripper, configure ...func(*config.Confi
 	}
 	t.Cleanup(func() { cfg = prev })
 	testutil.SwapDefaultTransport(t, rt)
+	t.Cleanup(docs.SetRetryWaitsForTest(time.Millisecond, time.Millisecond, 0))
 	prevCtx := docsCmd.Context()
 	docsCmd.SetContext(context.Background())
 	t.Cleanup(func() { docsCmd.SetContext(prevCtx) })

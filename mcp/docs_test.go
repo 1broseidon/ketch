@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/1broseidon/ketch/config"
 	"github.com/1broseidon/ketch/docs"
@@ -151,6 +152,7 @@ func docsSession(t *testing.T, rt http.RoundTripper, configure ...func(*config.C
 	testutil.SetIsolatedConfigHome(t)
 	t.Setenv("KETCH_GITHUB_TOKEN", "fixture-token")
 	testutil.SwapDefaultTransport(t, rt)
+	t.Cleanup(docs.SetRetryWaitsForTest(time.Millisecond, time.Millisecond, 0))
 	cfg := config.Defaults()
 	for _, apply := range configure {
 		apply(&cfg)
