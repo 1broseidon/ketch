@@ -11,6 +11,10 @@ import (
 	"testing"
 )
 
+// testRewriteTransport avoids http.DefaultTransport, whose idle connections
+// httptest.Server.Close closes across parallel tests.
+var testRewriteTransport = &http.Transport{DisableKeepAlives: true}
+
 // rewriteTransport rewrites request URLs to point to the test server.
 type rewriteTransport struct {
 	base   http.RoundTripper
@@ -21,10 +25,10 @@ func (t *rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	req = req.Clone(req.Context())
 	req.URL.Scheme = "http"
 	req.URL.Host = t.target[len("http://"):]
-	if t.base != nil {
+	if t.base != nil && t.base != http.DefaultTransport {
 		return t.base.RoundTrip(req)
 	}
-	return http.DefaultTransport.RoundTrip(req)
+	return testRewriteTransport.RoundTrip(req)
 }
 
 // newTestContext7 returns a Context7 client whose requests are rewritten to
