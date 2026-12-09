@@ -183,6 +183,7 @@ func ProbeTavily(ctx context.Context, client *http.Client, endpoint, apiKey stri
 	if err != nil {
 		return health.StatusUnreachable, health.ErrorDetail(err)
 	}
+	defer resp.Body.Close()
 	defer health.Drain(resp)
 
 	switch resp.StatusCode {
@@ -202,16 +203,17 @@ func ProbeTavily(ctx context.Context, client *http.Client, endpoint, apiKey stri
 }
 
 func tavilyProvider() Provider {
+	keys := config.KeyPool("tavily_api_key", "tavily_api_keys", 11, 12, 7, 11)
 	return Provider{
-		Settings: []config.Setting{config.KeyPool("tavily_api_key", "tavily_api_keys", 11, 12, 7, 11)},
+		Settings: []config.Setting{keys},
 		AutoRank: 40,
 		ID:       "tavily",
 		Setup:    "tavily: API key not set (get one free at https://app.tavily.com then: ketch config set tavily_api_key <key>)",
 		Name:     "Tavily",
-		Usable:   func(c *config.Config) bool { return len(c.TavilyKeys()) > 0 },
-		New:      func(c *config.Config) (Searcher, error) { return newTavilyWithKeys(c.TavilyKeys()), nil },
+		Usable:   func(c *config.Config) bool { return len(keys.Keys(c)) > 0 },
+		New:      func(c *config.Config) (Searcher, error) { return newTavilyWithKeys(keys.Keys(c)), nil },
 		Probe: func(ctx context.Context, client *http.Client, c *config.Config) (health.Status, string) {
-			return health.ProbeKeyPool(c.TavilyKeys(), func(key string) (health.Status, string) {
+			return health.ProbeKeyPool(keys.Keys(c), func(key string) (health.Status, string) {
 				return ProbeTavily(ctx, client, "https://api.tavily.com/search", key)
 			})
 		},

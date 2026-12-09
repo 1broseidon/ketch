@@ -148,7 +148,7 @@ func (w *Web) fetchIn(ctx context.Context, inScope func(*url.URL) bool, link web
 	}
 	raw, rerr := w.fetcher.FetchRaw(ctx, link.url.String())
 	if rerr != nil || !looksLikeHTML(raw.Body, raw.ContentType) {
-		return p, nil
+		return p, nil //nolint:nilerr // optional redirect-stub check falls back to already-fetched page
 	}
 	served, serr := url.Parse(raw.URL)
 	if serr != nil || raw.URL == "" {

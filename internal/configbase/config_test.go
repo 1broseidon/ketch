@@ -71,7 +71,7 @@ func TestProviderKeysMatchCaseInsensitively(t *testing.T) {
 	if err := json.Unmarshal([]byte(in), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.BraveKeys(); len(got) != 3 || got[0] != "loud" {
+	if got := schema[0].Keys(&cfg); len(got) != 3 || got[0] != "loud" {
 		t.Fatalf("BraveKeys = %v, want [loud a b]", got)
 	}
 	if cfg.String("searxng_url") != "http://fixture.local" {

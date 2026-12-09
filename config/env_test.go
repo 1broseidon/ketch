@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/1broseidon/ketch/internal/configbase"
 	"github.com/1broseidon/ketch/internal/testutil"
 )
 
@@ -44,7 +45,7 @@ func TestLoadEnvOverlay(t *testing.T) {
 	if c.Backend != "ddg" || c.Limit != 9 || c.CacheTTL != "30m" {
 		t.Fatalf("config = %+v", c)
 	}
-	if got := c.BraveKeys(); !reflect.DeepEqual(got, []string{"one", "two"}) {
+	if got := configbase.KeyPool("brave_api_key", "brave_api_keys").Keys(&c); !reflect.DeepEqual(got, []string{"one", "two"}) {
 		t.Fatalf("BraveKeys = %v", got)
 	}
 
@@ -85,11 +86,12 @@ func TestLoadEnvOverridesFile(t *testing.T) {
 		t.Fatalf("backend = %q, want file value exa", res.Config.Backend)
 	}
 	// The singular env var replaces the whole effective pool.
-	if got := res.Config.BraveKeys(); !reflect.DeepEqual(got, []string{"env-only"}) {
-		t.Fatalf("BraveKeys = %v", got)
+	bravePool := configbase.KeyPool("brave_api_key", "brave_api_keys")
+	if got := bravePool.Keys(&res.Config); !reflect.DeepEqual(got, []string{"env-only"}) {
+		t.Fatalf("brave keys = %v", got)
 	}
 	// LoadFile ignores env entirely.
-	if file, err := LoadFile(); err != nil || file.Limit != 3 || len(file.BraveKeys()) != 2 {
+	if file, err := LoadFile(); err != nil || file.Limit != 3 || len(bravePool.Keys(&file)) != 2 {
 		t.Fatalf("LoadFile = %+v, %v", file, err)
 	}
 }

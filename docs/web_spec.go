@@ -140,6 +140,7 @@ func classifySpecName(name string, eco ecosystem) (ecosystem, string) {
 		return eco, validName(isModulePath(name), name, "Go module path (such as github.com/spf13/cobra)")
 	case ecoGitHub:
 		return eco, validName(isOwnerRepo(name), name, "GitHub owner/repo")
+	case ecoAny:
 	}
 	return inferSpecName(name)
 }
@@ -211,6 +212,8 @@ func normalizeName(eco ecosystem, name string) string {
 		return strings.ReplaceAll(strings.ToLower(name), "_", "-")
 	case ecoGo:
 		return name
+	case ecoAny, ecoNPM, ecoGitHub:
+		return strings.ToLower(name)
 	}
 	return strings.ToLower(name)
 }
@@ -278,6 +281,7 @@ func registriesFor(spec libSpec) []ecosystem {
 		return []ecosystem{spec.eco}
 	case ecoGitHub:
 		return nil
+	case ecoAny:
 	}
 	var out []ecosystem
 	if npmNameRe.MatchString(strings.ToLower(spec.name)) && len(spec.name) <= maxSpecName {

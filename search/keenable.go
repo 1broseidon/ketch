@@ -185,6 +185,7 @@ func ProbeKeenable(ctx context.Context, client *http.Client, base, apiKey string
 	if err != nil {
 		return health.StatusUnreachable, health.ErrorDetail(err)
 	}
+	defer resp.Body.Close()
 	defer health.Drain(resp)
 
 	switch resp.StatusCode {
@@ -200,15 +201,16 @@ func ProbeKeenable(ctx context.Context, client *http.Client, base, apiKey string
 }
 
 func keenableProvider() Provider {
+	keys := config.KeyPool("keenable_api_key", "keenable_api_keys", 9, 10, 6, 9)
 	return Provider{
-		Settings: []config.Setting{config.KeyPool("keenable_api_key", "keenable_api_keys", 9, 10, 6, 9)},
+		Settings: []config.Setting{keys},
 		AutoRank: 90,
 		ID:       "keenable",
 		Name:     "Keenable",
 		Usable:   func(*config.Config) bool { return true },
-		New:      func(c *config.Config) (Searcher, error) { return newKeenableWithKeys(c.KeenableKeys()), nil },
+		New:      func(c *config.Config) (Searcher, error) { return newKeenableWithKeys(keys.Keys(c)), nil },
 		Probe: func(ctx context.Context, client *http.Client, c *config.Config) (health.Status, string) {
-			return health.ProbeKeyPool(c.KeenableKeys(), func(key string) (health.Status, string) {
+			return health.ProbeKeyPool(keys.Keys(c), func(key string) (health.Status, string) {
 				return ProbeKeenable(ctx, client, "https://api.keenable.ai", key)
 			})
 		},

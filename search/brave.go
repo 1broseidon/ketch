@@ -141,6 +141,7 @@ func ProbeBrave(ctx context.Context, client *http.Client, endpoint, apiKey strin
 	if err != nil {
 		return health.StatusUnreachable, health.ErrorDetail(err)
 	}
+	defer resp.Body.Close()
 	defer health.Drain(resp)
 
 	switch resp.StatusCode {
@@ -156,16 +157,17 @@ func ProbeBrave(ctx context.Context, client *http.Client, endpoint, apiKey strin
 }
 
 func braveProvider() Provider {
+	keys := config.KeyPool("brave_api_key", "brave_api_keys", 2, 3, 2, 2)
 	return Provider{
-		Settings: []config.Setting{config.KeyPool("brave_api_key", "brave_api_keys", 2, 3, 2, 2)},
+		Settings: []config.Setting{keys},
 		AutoRank: 30,
 		ID:       "brave",
 		Setup:    "brave: API key not set (get one free at https://brave.com/search/api/ then: ketch config set brave_api_key <key>)",
 		Name:     "Brave",
-		Usable:   func(c *config.Config) bool { return len(c.BraveKeys()) > 0 },
-		New:      func(c *config.Config) (Searcher, error) { return newBraveWithKeys(c.BraveKeys()), nil },
+		Usable:   func(c *config.Config) bool { return len(keys.Keys(c)) > 0 },
+		New:      func(c *config.Config) (Searcher, error) { return newBraveWithKeys(keys.Keys(c)), nil },
 		Probe: func(ctx context.Context, client *http.Client, c *config.Config) (health.Status, string) {
-			return health.ProbeKeyPool(c.BraveKeys(), func(key string) (health.Status, string) {
+			return health.ProbeKeyPool(keys.Keys(c), func(key string) (health.Status, string) {
 				return ProbeBrave(ctx, client, "https://api.search.brave.com/res/v1/web/search", key)
 			})
 		},

@@ -647,6 +647,7 @@ func (w *Web) fullText(ctx context.Context, root webRoot, llms llmsTxt, tried *[
 			attributed++
 		case chunkUnattributed:
 			unknown++
+		case chunkOffScope:
 		}
 		if pageURL == "" {
 			continue

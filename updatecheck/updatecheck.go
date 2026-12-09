@@ -92,7 +92,7 @@ func Disabled() bool {
 // GetStatus returns the cached or freshly-fetched update status.
 // AllowNetwork=false forces cache-only mode.
 // KETCH_NO_UPDATE_NOTIFIER disables both cache access and network checks.
-func GetStatus(ctx context.Context, opts Options) (Status, error) {
+func GetStatus(ctx context.Context, opts Options) (Status, error) { //nolint:contextcheck // defensive fallback when caller passes nil ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}

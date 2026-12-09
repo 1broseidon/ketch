@@ -426,6 +426,7 @@ func ProbeContext7(ctx context.Context, client *http.Client, apiBase, apiKey str
 	if err != nil {
 		return health.StatusUnreachable, health.ErrorDetail(err)
 	}
+	defer resp.Body.Close()
 	defer health.Drain(resp)
 
 	q := parseContext7Quota(resp.Header, time.Now())

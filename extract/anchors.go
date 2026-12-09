@@ -143,6 +143,7 @@ func headingText(s *goquery.Selection) string {
 					return
 				}
 			}
+		default:
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			walk(c)

@@ -70,7 +70,7 @@ func (w *Web) rawProfile(ctx context.Context, u *url.URL) (*siteProfile, error) 
 	}
 	nbody, nct, nserved, err := w.fetchRawServed(ctx, target)
 	if err != nil || !looksLikeHTML(nbody, nct) {
-		return p, nil
+		return p, nil //nolint:nilerr // optional meta-refresh follow-up falls back to already-parsed profile
 	}
 	next := parseProfile(nbody, u, nserved)
 	next.title = firstNonEmpty(next.title, p.title)

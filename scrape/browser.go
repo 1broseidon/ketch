@@ -200,7 +200,7 @@ func (r *rodConn) render(ctx context.Context, rawURL string) (rendering, error) 
 	if err != nil {
 		return rendering{}, err
 	}
-	defer closePage(page)
+	defer closePage(ctx, page)
 	status := navigationStatus(page)
 	html, err := page.HTML()
 	if err != nil {
@@ -222,7 +222,7 @@ func (r *rodConn) FetchContent(ctx context.Context, rawURL string) (*FetchedCont
 	if err != nil {
 		return nil, 0, err
 	}
-	defer closePage(page)
+	defer closePage(ctx, page)
 	// Capture bytes while the response is paused, before Chromium's XML/XSL
 	// renderer can replace them. Status and body belong to the same request.
 	if err := (proto.FetchEnable{Patterns: []*proto.FetchRequestPattern{{
@@ -347,10 +347,10 @@ func decodeBrowserBody(response *proto.FetchGetResponseBodyResult) ([]byte, erro
 
 // Cleanup must outlive a cancelled request so tabs and Rod's cached pages are
 // released even when navigation times out.
-func closePage(page *rod.Page) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(page.GetContext()), 3*time.Second)
+func closePage(ctx context.Context, page *rod.Page) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	_ = page.Context(ctx).Close()
+	_ = page.Context(cleanupCtx).Close()
 }
 
 func navigationStatus(page *rod.Page) int {
@@ -386,7 +386,7 @@ func (r *rodConn) openPage(ctx context.Context, rawURL string) (*rod.Page, error
 	}
 	if params := rodCookieParams(r.jar, rawURL); len(params) > 0 {
 		if err := page.SetCookies(params); err != nil {
-			closePage(page)
+			closePage(ctx, page)
 			return nil, fmt.Errorf("set cookies: %w", err)
 		}
 	}
@@ -400,7 +400,7 @@ func (r *rodConn) navigate(ctx context.Context, rawURL string) (*rod.Page, error
 		return nil, err
 	}
 	if err := page.Navigate(rawURL); err != nil {
-		closePage(page)
+		closePage(ctx, page)
 		return nil, fmt.Errorf("navigate: %w", err)
 	}
 	timedPage := page.Timeout(30 * time.Second)

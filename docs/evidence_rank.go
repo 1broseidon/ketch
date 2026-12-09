@@ -65,6 +65,8 @@ func roleFactor(r pageRole, asksChange bool) float64 {
 			return 1
 		}
 		return 0.6
+	case roleReference, roleGuide:
+		return 1
 	}
 	return 1
 }

@@ -94,7 +94,7 @@ func (l *Local) scopeSections(lib docsindex.Library, scope string) (docsindex.Sc
 	root, err := parseWebRoot(lib.Root)
 	su, uerr := url.Parse(scope)
 	if err != nil || uerr != nil || l.store == nil {
-		return docsindex.Scope{}, nil
+		return docsindex.Scope{}, nil //nolint:nilerr // unparseable scope matches no stored pages
 	}
 	want := scopePath(su, root)
 	stored, err := l.store.Pages(lib.Key)

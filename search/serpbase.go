@@ -227,6 +227,7 @@ func ProbeSerpBase(ctx context.Context, client *http.Client, endpoint, apiKey st
 	if err != nil {
 		return health.StatusUnreachable, health.ErrorDetail(err)
 	}
+	defer resp.Body.Close()
 	defer health.Drain(resp)
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -270,19 +271,20 @@ func serpBaseProbeStatus(status int) (health.Status, string) {
 }
 
 func serpbaseProvider() Provider {
+	keys := config.KeyPool("serpbase_api_key", "serpbase_api_keys", 13, 14, 8, 13)
 	return Provider{
 		// SerpBase scrapes Google on demand; probes routinely take 1-3s and can
 		// exceed the default doctor budget, so allow a SearXNG-sized timeout.
 		MinProbeTimeout: 10 * time.Second,
-		Settings:        []config.Setting{config.KeyPool("serpbase_api_key", "serpbase_api_keys", 13, 14, 8, 13)},
+		Settings:        []config.Setting{keys},
 		AutoRank:        50,
 		ID:              "serpbase",
 		Setup:           "serpbase: API key not set (get a free key at https://serpbase.dev then: ketch config set serpbase_api_key <key>)",
 		Name:            "SerpBase",
-		Usable:          func(c *config.Config) bool { return len(c.SerpBaseKeys()) > 0 },
-		New:             func(c *config.Config) (Searcher, error) { return newSerpBaseWithKeys(c.SerpBaseKeys()), nil },
+		Usable:          func(c *config.Config) bool { return len(keys.Keys(c)) > 0 },
+		New:             func(c *config.Config) (Searcher, error) { return newSerpBaseWithKeys(keys.Keys(c)), nil },
 		Probe: func(ctx context.Context, client *http.Client, c *config.Config) (health.Status, string) {
-			return health.ProbeKeyPool(c.SerpBaseKeys(), func(key string) (health.Status, string) {
+			return health.ProbeKeyPool(keys.Keys(c), func(key string) (health.Status, string) {
 				return ProbeSerpBase(ctx, client, "https://api.serpbase.dev/google/search", key)
 			})
 		},

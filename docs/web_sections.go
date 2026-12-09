@@ -416,6 +416,7 @@ func (st anchorStyle) anchor(slugs slugger, h atxHeading, ancestors []string) (s
 		if id := pkgsiteID(h, ancestors); id != "" {
 			return slugs.claim(id), anchorFixed
 		}
+	case styleGitHub:
 	}
 	return slugs.slug(h.text), anchorGuess
 }

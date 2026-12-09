@@ -60,31 +60,43 @@ func MergeKeys(single string, list []string) []string {
 }
 
 // BraveKeys returns an immutable copy of the effective Brave API key pool.
+//
+// Deprecated: use the provider's KeyPool setting (keys.Keys(c)).
 func (c Config) BraveKeys() []string {
 	return MergeKeys(c.String("brave_api_key"), c.Strings("brave_api_keys"))
 }
 
 // ExaKeys returns an immutable copy of the effective Exa API key pool.
+//
+// Deprecated: use the provider's KeyPool setting (keys.Keys(c)).
 func (c Config) ExaKeys() []string {
 	return MergeKeys(c.String("exa_api_key"), c.Strings("exa_api_keys"))
 }
 
 // FirecrawlKeys returns an immutable copy of the effective Firecrawl API key pool.
+//
+// Deprecated: use the provider's KeyPool setting (keys.Keys(c)).
 func (c Config) FirecrawlKeys() []string {
 	return MergeKeys(c.String("firecrawl_api_key"), c.Strings("firecrawl_api_keys"))
 }
 
 // KeenableKeys returns an immutable copy of the effective Keenable API key pool.
+//
+// Deprecated: use the provider's KeyPool setting (keys.Keys(c)).
 func (c Config) KeenableKeys() []string {
 	return MergeKeys(c.String("keenable_api_key"), c.Strings("keenable_api_keys"))
 }
 
 // TavilyKeys returns an immutable copy of the effective Tavily API key pool.
+//
+// Deprecated: use the provider's KeyPool setting (keys.Keys(c)).
 func (c Config) TavilyKeys() []string {
 	return MergeKeys(c.String("tavily_api_key"), c.Strings("tavily_api_keys"))
 }
 
 // SerpBaseKeys returns an immutable copy of the effective SerpBase API key pool.
+//
+// Deprecated: use the provider's KeyPool setting (keys.Keys(c)).
 func (c Config) SerpBaseKeys() []string {
 	return MergeKeys(c.String("serpbase_api_key"), c.Strings("serpbase_api_keys"))
 }

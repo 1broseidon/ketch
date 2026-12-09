@@ -1517,6 +1517,7 @@ func dropOrphanHeadings(root *goquery.Selection, title pageTitle) {
 				case "img", "pre", "table", "video", "iframe", "picture", "figure":
 					content = true
 				}
+			default:
 			}
 		}
 		if !content {

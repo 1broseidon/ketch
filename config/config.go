@@ -81,7 +81,7 @@ func LoadFile() (Config, error) {
 
 	path, err := Path()
 	if err != nil {
-		return cfg, nil
+		return cfg, nil //nolint:nilerr // fall back to defaults when config path cannot be resolved
 	}
 
 	data, err := os.ReadFile(path)

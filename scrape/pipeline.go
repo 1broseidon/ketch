@@ -280,7 +280,7 @@ func (s *Scraper) ScrapeSelector(ctx context.Context, rawURL, selector string, f
 	}
 	markdown, err := extract.ExtractSelectorWithURL(fetchURL, html, selector)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrBadSelector, err)
+		return nil, fmt.Errorf("%w: %w", ErrBadSelector, err)
 	}
 	if markdown == "" {
 		return nil, fmt.Errorf("%w %q", ErrSelectorNoMatch, selector)

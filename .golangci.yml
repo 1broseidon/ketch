@@ -6,17 +6,134 @@ formatters:
 
 linters:
   enable:
+    - bodyclose
+    - contextcheck
+    - depguard
     - errcheck
+    - errorlint
+    - exhaustive
     - gocyclo
     - govet
     - ineffassign
+    - nilerr
     - staticcheck
     - unused
 
   settings:
+    depguard:
+      rules:
+        provider-packages:
+          files:
+            - "**/search/*.go"
+            - "**/code/*.go"
+            - "**/docs/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/ketch/config
+              desc: "provider packages must depend on internal/configbase, not config (avoids import cycles)"
+            - pkg: github.com/1broseidon/ketch/cmd
+              desc: "provider packages must not import CLI layer"
+            - pkg: github.com/1broseidon/ketch/mcp
+              desc: "provider packages must not import MCP layer"
+            - pkg: github.com/1broseidon/ketch/doctor
+              desc: "provider packages must not import doctor"
+        surface-search:
+          files:
+            - "**/search/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/ketch/code
+              desc: "search surface must stay isolated from code surface"
+            - pkg: github.com/1broseidon/ketch/docs
+              desc: "search surface must stay isolated from docs surface"
+        surface-code:
+          files:
+            - "**/code/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/ketch/search
+              desc: "code surface must stay isolated from search surface"
+            - pkg: github.com/1broseidon/ketch/docs
+              desc: "code surface must stay isolated from docs surface"
+        surface-docs:
+          files:
+            - "**/docs/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/ketch/code
+              desc: "docs surface must stay isolated from code surface"
+        configbase-boundary:
+          files:
+            - "**/internal/configbase/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/ketch/config
+              desc: "internal/configbase is imported by config and must not import it back"
+            - pkg: github.com/1broseidon/ketch/search
+              desc: "internal/configbase must not import provider packages"
+            - pkg: github.com/1broseidon/ketch/code
+              desc: "internal/configbase must not import provider packages"
+            - pkg: github.com/1broseidon/ketch/docs
+              desc: "internal/configbase must not import provider packages"
+            - pkg: github.com/1broseidon/ketch/cmd
+              desc: "internal/configbase must not import CLI layer"
+            - pkg: github.com/1broseidon/ketch/mcp
+              desc: "internal/configbase must not import MCP layer"
+            - pkg: github.com/1broseidon/ketch/doctor
+              desc: "internal/configbase must not import doctor"
+        mcp-boundary:
+          files:
+            - "**/mcp/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/ketch/cmd
+              desc: "mcp server must not depend on CLI layer"
+            - pkg: github.com/1broseidon/ketch/doctor
+              desc: "mcp server must not expose operator doctor layer"
+        leaf-packages:
+          files:
+            - "**/health/*.go"
+            - "**/httpx/*.go"
+            - "**/urlrewrite/*.go"
+            - "**/cookies/*.go"
+            - "**/updatecheck/*.go"
+            - "**/internal/failure/*.go"
+            - "**/internal/boltfile/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/1broseidon/ketch/cmd
+              desc: "leaf package must not import CLI layer"
+            - pkg: github.com/1broseidon/ketch/mcp
+              desc: "leaf package must not import MCP layer"
+            - pkg: github.com/1broseidon/ketch/doctor
+              desc: "leaf package must not import doctor"
+            - pkg: github.com/1broseidon/ketch/config
+              desc: "leaf package must not import config"
+            - pkg: github.com/1broseidon/ketch/search
+              desc: "leaf package must not import surface packages"
+            - pkg: github.com/1broseidon/ketch/code
+              desc: "leaf package must not import surface packages"
+            - pkg: github.com/1broseidon/ketch/docs
+              desc: "leaf package must not import surface packages"
+            - pkg: github.com/1broseidon/ketch/scrape
+              desc: "leaf package must not import scrape"
+            - pkg: github.com/1broseidon/ketch/crawl
+              desc: "leaf package must not import crawl"
+            - pkg: github.com/1broseidon/ketch/cache
+              desc: "leaf package must not import cache"
+        no-testing-in-prod:
+          files:
+            - "$all"
+            - "!**/*_test.go"
+            - "!**/internal/testutil/*.go"
+          deny:
+            - pkg: testing
+              desc: "production code must not import testing"
     errcheck:
       exclude-functions:
         - (io.Closer).Close
+    exhaustive:
+      default-signifies-exhaustive: true
     gocyclo:
       min-complexity: 15
 

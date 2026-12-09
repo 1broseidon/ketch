@@ -254,7 +254,7 @@ func (c *pkgClient) getPatient(ctx context.Context, slot *turns, what, u string,
 			select {
 			case <-time.After(wait):
 			case <-ctx.Done():
-				return fmt.Errorf("%s: %w (after %v)", what, ctx.Err(), err)
+				return fmt.Errorf("%s: %w (after %s)", what, ctx.Err(), err.Error())
 			}
 			wait = min(2*wait, patientMaxWait)
 		}

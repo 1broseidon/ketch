@@ -62,7 +62,7 @@ func TestRedactorStringPrefersTheLongerOfOverlappingValues(t *testing.T) {
 func TestNilRedactorRedactsNothing(t *testing.T) {
 	var r *Redactor
 	err := errors.New("boom")
-	if r.String("boom") != "boom" || r.Error(err) != err || r.Error(nil) != nil {
+	if r.String("boom") != "boom" || r.Error(err) != err || r.Error(nil) != nil { //nolint:errorlint // verifies unmodified error pointer identity
 		t.Fatal("a nil redactor must pass everything through")
 	}
 }
@@ -71,7 +71,7 @@ func TestRedactorError(t *testing.T) {
 	r := NewRedactor(map[string]map[string]string{"https://a.example": {"X-One": "s3cret-value"}})
 
 	clean := errors.New("connection refused")
-	if got := r.Error(clean); got != clean {
+	if got := r.Error(clean); got != clean { //nolint:errorlint // verifies unmodified error pointer identity
 		t.Fatalf("an error without a value changed: %v", got)
 	}
 	if r.Error(nil) != nil {

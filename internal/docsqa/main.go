@@ -304,8 +304,11 @@ var (
 // (built by ketch docs index, not by a search) is there.
 func (s *sandbox) ensureIndex(library string) error {
 	out, _, code, err := s.exec(false, "docs", "index", "--list", "--json")
-	if err != nil || code != 0 {
-		return fmt.Errorf("listing the sandbox index: exit %d %v", code, err)
+	if err != nil {
+		return fmt.Errorf("listing the sandbox index: exit %d: %w", code, err)
+	}
+	if code != 0 {
+		return fmt.Errorf("listing the sandbox index: exit %d", code)
 	}
 	var libs, full []docsindex.Library
 	if err := json.Unmarshal(out, &libs); err != nil {
@@ -324,8 +327,10 @@ func (s *sandbox) ensureIndex(library string) error {
 	if indexMaxPages > 0 {
 		args = append(args, "--max-pages", strconv.Itoa(indexMaxPages))
 	}
-	if _, _, code, err := s.exec(true, args...); err != nil || code != 0 {
-		return fmt.Errorf("ketch docs index %s: exit %d %v", library, code, err)
+	if _, _, code, err := s.exec(true, args...); err != nil {
+		return fmt.Errorf("ketch docs index %s: exit %d: %w", library, code, err)
+	} else if code != 0 {
+		return fmt.Errorf("ketch docs index %s: exit %d", library, code)
 	}
 	return nil
 }

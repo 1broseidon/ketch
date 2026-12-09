@@ -1126,7 +1126,7 @@ func (g githubLimited) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !limited {
 		return g.rt.RoundTrip(req)
 	}
-	return searchLimited{rt: g.rt}.limit(req), nil
+	return githubRateLimitResponse(req), nil
 }
 
 // A rate-limited GitHub must never let a squatter win (the no-token
@@ -1302,24 +1302,8 @@ func TestResolveHangingHomepageDoesNotSinkOthers(t *testing.T) {
 	}
 }
 
-// searchLimited answers GitHub's repository search, and the repositories
-// in limited, with its rate-limit refusal and everything else through rt.
-type searchLimited struct {
-	rt      http.RoundTripper
-	limited []string // "owner/repo"
-}
-
-func (s searchLimited) RoundTrip(req *http.Request) (*http.Response, error) {
-	repo, isRepo := strings.CutPrefix(req.URL.Path, "/repos/")
-	limited := req.URL.Host == "api.github.com" && (req.URL.Path == "/search/repositories" || isRepo && slices.Contains(s.limited, repo))
-	if !limited {
-		return s.rt.RoundTrip(req)
-	}
-	return s.limit(req), nil
-}
-
-// limit is GitHub's unauthenticated rate-limit refusal of req.
-func (searchLimited) limit(req *http.Request) *http.Response {
+// githubRateLimitResponse is GitHub's unauthenticated rate-limit refusal of req.
+func githubRateLimitResponse(req *http.Request) *http.Response {
 	body := `{"message":"API rate limit exceeded"}`
 	return &http.Response{
 		Status: "403 Forbidden", StatusCode: http.StatusForbidden, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,

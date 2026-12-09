@@ -126,6 +126,7 @@ func movedEvidence(evs []evidence, home webRoot) []evidence {
 		switch e.kind {
 		case evPkgDocs, evPkgHomepage, evRepoHomepage:
 			e = evidence{kind: evNavChain, detail: e.detail + "; its home page " + scopeHost(home.u) + " links to it"}
+		default:
 		}
 		out = append(out, e)
 	}

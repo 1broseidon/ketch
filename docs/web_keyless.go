@@ -129,6 +129,8 @@ func ecoSearchWord(eco ecosystem) string {
 		return "rust"
 	case ecoGo:
 		return "golang"
+	case ecoAny, ecoGitHub:
+		return ""
 	}
 	return ""
 }
@@ -431,7 +433,7 @@ func rivalBlocks(p *project, m webMatch, weak bool) (bool, error) {
 	err := outweighs(p, m)
 	switch {
 	case err != nil && weak && !m.indexOnly && (p.popErr != nil || p.pop < dominanceStars):
-		return false, nil
+		return false, nil //nolint:nilerr // weak rival with unreadable or low popularity does not block a dedicated site
 	case err != nil:
 		return false, err
 	case !p.popKnown || p.pop <= 0:

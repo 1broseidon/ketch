@@ -110,6 +110,7 @@ func probeDegoog(ctx context.Context, client *http.Client, baseURL string, heade
 	if err != nil {
 		return health.StatusUnreachable, health.ErrorDetail(err)
 	}
+	defer resp.Body.Close()
 	defer health.Drain(resp)
 
 	status, detail := degoogProbeStatus(resp, baseURL)

@@ -582,6 +582,8 @@ func betterRead(a, b Outcome) bool {
 			return 2
 		case Partial:
 			return 1
+		case Refused, Failed:
+			return 0
 		}
 		return 0
 	}

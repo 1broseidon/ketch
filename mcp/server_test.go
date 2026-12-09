@@ -108,7 +108,7 @@ func TestNewServerRejectsInvalidTools(t *testing.T) {
 // modified config.Defaults() and returns the published tool names plus the
 // initialize instructions. The isolated config home keeps the bbolt page
 // cache off the developer's real cache directory.
-func newPublishedTools(t *testing.T, mutate func(*config.Config)) ([]string, string) {
+func listPublishedTools(t *testing.T, mutate func(*config.Config)) ([]*mcpsdk.Tool, string) {
 	t.Helper()
 	testutil.SetIsolatedConfigHome(t)
 	cfg := config.Defaults()
@@ -135,15 +135,77 @@ func newPublishedTools(t *testing.T, mutate func(*config.Config)) ([]string, str
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
 	}
-	names := make([]string, 0, len(toolsRes.Tools))
-	for _, tool := range toolsRes.Tools {
-		names = append(names, tool.Name)
-	}
 	init := session.InitializeResult()
 	if init == nil {
 		t.Fatal("no initialize result on session")
 	}
-	return names, init.Instructions
+	return toolsRes.Tools, init.Instructions
+}
+
+func newPublishedTools(t *testing.T, mutate func(*config.Config)) ([]string, string) {
+	t.Helper()
+	tools, instructions := listPublishedTools(t, mutate)
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Name)
+	}
+	return names, instructions
+}
+
+// TestNewServerToolInvariants guards the published MCP tool boundary:
+// only research tools plus local tag (never operator CLI commands), each with
+// explicit readOnlyHint/openWorldHint annotations, description, and schema.
+func TestNewServerToolInvariants(t *testing.T) {
+	want := map[string]struct {
+		readOnly  bool
+		openWorld bool
+	}{
+		"search": {readOnly: true, openWorld: true},
+		"code":   {readOnly: true, openWorld: true},
+		"docs":   {readOnly: true, openWorld: true},
+		"scrape": {readOnly: true, openWorld: true},
+		"crawl":  {readOnly: true, openWorld: true},
+		"tag":    {readOnly: false, openWorld: false},
+	}
+	operatorTools := map[string]bool{
+		"config": true, "cache": true, "doctor": true, "version": true,
+		"browser": true, "extract": true, "update": true, "mcp": true,
+	}
+
+	tools, _ := listPublishedTools(t, nil)
+	seen := make(map[string]bool, len(tools))
+	for _, tool := range tools {
+		if operatorTools[tool.Name] {
+			t.Errorf("operator tool %q must not be published over MCP", tool.Name)
+		}
+		exp, ok := want[tool.Name]
+		if !ok {
+			t.Errorf("unexpected MCP tool %q (update TestNewServerToolInvariants if intentional)", tool.Name)
+			continue
+		}
+		seen[tool.Name] = true
+		if strings.TrimSpace(tool.Description) == "" {
+			t.Errorf("tool %q has empty description", tool.Name)
+		}
+		if tool.InputSchema == nil {
+			t.Errorf("tool %q has nil InputSchema", tool.Name)
+		}
+		if tool.Annotations == nil {
+			t.Errorf("tool %q has nil Annotations", tool.Name)
+			continue
+		}
+		if tool.Annotations.ReadOnlyHint != exp.readOnly {
+			t.Errorf("tool %q ReadOnlyHint = %v, want %v", tool.Name, tool.Annotations.ReadOnlyHint, exp.readOnly)
+		}
+		if tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint != exp.openWorld {
+			t.Errorf("tool %q OpenWorldHint = %v, want %v", tool.Name, tool.Annotations.OpenWorldHint, exp.openWorld)
+		}
+	}
+	for name := range want {
+		if !seen[name] {
+			t.Errorf("expected MCP tool %q was not published", name)
+		}
+	}
 }
 
 func TestNewServerPrunesTools(t *testing.T) {

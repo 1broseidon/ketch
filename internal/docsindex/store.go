@@ -24,7 +24,6 @@ package docsindex
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -361,7 +360,7 @@ func (s *Store) checkFile() error {
 	defer func() { _ = f.Close() }()
 	head := make([]byte, len(sqliteMagic))
 	n, err := io.ReadFull(f, head)
-	if n == 0 && (err == io.EOF || err == io.ErrUnexpectedEOF) {
+	if n == 0 && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
 		return nil // empty: SQLite makes it a database
 	}
 	if !bytes.Equal(head[:n], sqliteMagic) {
@@ -441,7 +440,7 @@ func (s *Store) update(fn func(*sql.Tx) error) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	tx, err := db.BeginTx(context.Background(), nil)
+	tx, err := db.Begin()
 	if err != nil {
 		return fmt.Errorf("docs index: %w", err)
 	}

@@ -87,6 +87,7 @@ func Parse(r io.Reader) (*Jar, error) {
 			jar.Expired++
 		case lineOK:
 			jar.cookies = append(jar.cookies, c)
+		case lineSkip:
 		}
 	}
 	if err := scanner.Err(); err != nil {

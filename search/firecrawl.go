@@ -202,6 +202,7 @@ func probeFirecrawl(ctx context.Context, client *http.Client, endpoint, apiKey s
 	if err != nil {
 		return health.StatusUnreachable, health.ErrorDetail(err)
 	}
+	defer resp.Body.Close()
 	defer health.Drain(resp)
 
 	if !hosted {
@@ -259,8 +260,9 @@ func firecrawlLivenessStatus(code int, key string) (health.Status, string) {
 }
 
 func firecrawlProvider() Provider {
+	keys := config.KeyPool("firecrawl_api_key", "firecrawl_api_keys", 6, 7, 4, 6)
 	return Provider{
-		Settings: []config.Setting{config.KeyPool("firecrawl_api_key", "firecrawl_api_keys", 6, 7, 4, 6), {Key: "firecrawl_url", ValidationOrder: 8, Default: "https://api.firecrawl.dev", FileOrder: 8, DiscoveryOrder: 9, EnvOrder: 5, Display: func(c *config.Config) string { return c.EffectiveFirecrawlURL() }}},
+		Settings: []config.Setting{keys, {Key: "firecrawl_url", ValidationOrder: 8, Default: "https://api.firecrawl.dev", FileOrder: 8, DiscoveryOrder: 9, EnvOrder: 5, Display: func(c *config.Config) string { return c.EffectiveFirecrawlURL() }}},
 		AutoRank: 110,
 		ID:       "firecrawl",
 		Name:     "Firecrawl",
@@ -270,7 +272,7 @@ func firecrawlProvider() Provider {
 			if err != nil {
 				return nil, err
 			}
-			f := newFirecrawlWithKeys(c.FirecrawlKeys(), c.EffectiveFirecrawlURL())
+			f := newFirecrawlWithKeys(keys.Keys(c), c.EffectiveFirecrawlURL())
 			f.client = client
 			f.redact = instanceRedactor(c)
 			return f, nil
@@ -282,7 +284,7 @@ func firecrawlProvider() Provider {
 			}
 			endpoint := config.FirecrawlSearchURL(c.EffectiveFirecrawlURL())
 			headerNames := httpx.OriginHeaderNames(c.HTTPHeaders, endpoint)
-			status, detail := health.ProbeKeyPool(c.FirecrawlKeys(), func(key string) (health.Status, string) {
+			status, detail := health.ProbeKeyPool(keys.Keys(c), func(key string) (health.Status, string) {
 				return probeFirecrawl(ctx, client, endpoint, key, headerNames)
 			})
 			return status, instanceRedactor(c).String(detail)

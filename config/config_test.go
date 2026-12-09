@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/1broseidon/ketch/internal/configbase"
 	"github.com/1broseidon/ketch/internal/testutil"
 	"github.com/1broseidon/ketch/search"
 )
@@ -59,11 +60,12 @@ func TestMergeKeys(t *testing.T) {
 }
 
 func TestEffectiveKeysReturnCopies(t *testing.T) {
+	pool := configbase.KeyPool("brave_api_key", "brave_api_keys")
 	cfg := Config{ProviderSettings: map[string]any{"brave_api_key": "one", "brave_api_keys": []string{"two"}}}
-	first := cfg.BraveKeys()
+	first := pool.Keys(&cfg)
 	first[0] = "changed"
-	if got := cfg.BraveKeys(); !reflect.DeepEqual(got, []string{"one", "two"}) {
-		t.Fatalf("BraveKeys was mutated through a returned slice: %v", got)
+	if got := pool.Keys(&cfg); !reflect.DeepEqual(got, []string{"one", "two"}) {
+		t.Fatalf("KeyPool.Keys was mutated through a returned slice: %v", got)
 	}
 }
 
@@ -98,7 +100,7 @@ func TestSaveEnforcesPrivateMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := loaded.BraveKeys(); !reflect.DeepEqual(got, []string{"secret"}) {
+	if got := configbase.KeyPool("brave_api_key", "brave_api_keys").Keys(&loaded); !reflect.DeepEqual(got, []string{"secret"}) {
 		t.Fatalf("saved brave keys = %v, want [secret]", got)
 	}
 }

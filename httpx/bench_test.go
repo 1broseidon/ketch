@@ -215,7 +215,11 @@ func TestBenchReplayHonoursCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", "http://example.invalid/", nil)
-	if _, err := New(0, 1).Do(req); !errors.Is(err, context.Canceled) {
+	resp, err := New(0, 1).Do(req)
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled replay: %v", err)
 	}
 }
@@ -243,7 +247,10 @@ func TestBenchReplaysFailuresAfterTheirRecordedTime(t *testing.T) {
 		defer cancel()
 		req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
 		start := time.Now()
-		_, err := New(0, 1).Do(req)
+		resp, err := New(0, 1).Do(req)
+		if resp != nil {
+			resp.Body.Close()
+		}
 		return time.Since(start), err
 	}
 	if took, err := do(deadline.URL, 200*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) || took < 200*time.Millisecond {

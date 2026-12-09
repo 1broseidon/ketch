@@ -297,6 +297,7 @@ func ProbeExa(ctx context.Context, client *http.Client, endpoint string, keyed b
 	if err != nil {
 		return health.StatusUnreachable, exaProbeErrDetail(err)
 	}
+	defer resp.Body.Close()
 	defer health.Drain(resp)
 
 	switch resp.StatusCode {
@@ -330,15 +331,16 @@ func exaProbeErrDetail(err error) string {
 }
 
 func exaProvider() Provider {
+	keys := config.KeyPool("exa_api_key", "exa_api_keys", 4, 5, 3, 4)
 	return Provider{
-		Settings: []config.Setting{config.KeyPool("exa_api_key", "exa_api_keys", 4, 5, 3, 4)},
+		Settings: []config.Setting{keys},
 		AutoRank: 80,
 		ID:       "exa",
 		Name:     "Exa",
 		Usable:   func(*config.Config) bool { return true },
-		New:      func(c *config.Config) (Searcher, error) { return newEXAWithKeys(c.ExaKeys()), nil },
+		New:      func(c *config.Config) (Searcher, error) { return newEXAWithKeys(keys.Keys(c)), nil },
 		Probe: func(ctx context.Context, client *http.Client, c *config.Config) (health.Status, string) {
-			return health.ProbeKeyPool(c.ExaKeys(), func(key string) (health.Status, string) { return ProbeExa(ctx, client, ExaEndpoint(key), key != "") })
+			return health.ProbeKeyPool(keys.Keys(c), func(key string) (health.Status, string) { return ProbeExa(ctx, client, ExaEndpoint(key), key != "") })
 		},
 	}
 }

@@ -32,7 +32,14 @@ func writeFixtures(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-func get(t *testing.T, c *http.Client, url string) (*http.Response, string) {
+type gotResp struct {
+	status     int
+	header     http.Header
+	servedFrom string
+	body       string
+}
+
+func get(t *testing.T, c *http.Client, url string) gotResp {
 	t.Helper()
 	resp, err := c.Get(url)
 	if err != nil {
@@ -43,7 +50,12 @@ func get(t *testing.T, c *http.Client, url string) (*http.Response, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return resp, string(body)
+	return gotResp{
+		status:     resp.StatusCode,
+		header:     resp.Header,
+		servedFrom: resp.Request.URL.String(),
+		body:       string(body),
+	}
 }
 
 func TestFixtureTransportDirectory(t *testing.T) {
@@ -84,21 +96,22 @@ func TestFixtureTransportDirectory(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			resp, body := get(t, c, tc.url)
-			if resp.StatusCode != tc.status || body != tc.body {
-				t.Errorf("got %d %q, want %d %q", resp.StatusCode, body, tc.status, tc.body)
+			got := get(t, c, tc.url)
+			if got.status != tc.status || got.body != tc.body {
+				t.Errorf("got %d %q, want %d %q", got.status, got.body, tc.status, tc.body)
 			}
 			for k, v := range tc.header {
-				if got := resp.Header.Get(k); got != v {
-					t.Errorf("%s = %q, want %q", k, got, v)
+				if gv := got.header.Get(k); gv != v {
+					t.Errorf("%s = %q, want %q", k, gv, v)
 				}
 			}
-			if want := cmp.Or(tc.servedFrom, tc.url); resp.Request.URL.String() != want {
-				t.Errorf("served from %s, want %s", resp.Request.URL, want)
+			if want := cmp.Or(tc.servedFrom, tc.url); got.servedFrom != want {
+				t.Errorf("served from %s, want %s", got.servedFrom, want)
 			}
 		})
 	}
-	if _, err := c.Get("https://docs.example.com/.DS_Store"); err == nil {
+	if resp, err := c.Get("https://docs.example.com/.DS_Store"); err == nil {
+		resp.Body.Close()
 		t.Error("dotfiles must not become fixtures")
 	}
 	if got := ft.Unmatched(); !slices.Equal(got, []string{"GET https://docs.example.com/.DS_Store"}) {
@@ -109,13 +122,20 @@ func TestFixtureTransportDirectory(t *testing.T) {
 func TestFixtureTransportUnmatchedNamesURL(t *testing.T) {
 	ft := NewFixtureTransport()
 	ft.Handle(http.MethodGet, "https://registry.npmjs.org/react/latest", Fixture{Body: "{}"})
-	_, err := ft.Client().Get("https://registry.npmjs.org/solid/latest")
+	resp, err := ft.Client().Get("https://registry.npmjs.org/solid/latest")
+	if resp != nil {
+		resp.Body.Close()
+	}
 	if err == nil || !strings.Contains(err.Error(), "no fixture for GET https://registry.npmjs.org/solid/latest") {
 		t.Fatalf("err = %v", err)
 	}
 	// The method is part of the key.
 	req, _ := http.NewRequest(http.MethodHead, "https://registry.npmjs.org/react/latest", nil)
-	if _, err := ft.RoundTrip(req); err == nil || !strings.Contains(err.Error(), "HEAD https://registry.npmjs.org/react/latest") {
+	resp, err = ft.RoundTrip(req)
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "HEAD https://registry.npmjs.org/react/latest") {
 		t.Errorf("HEAD without a fixture: %v", err)
 	}
 	calls := ft.Calls()
@@ -148,14 +168,20 @@ func TestFixtureTransportErrAndDelay(t *testing.T) {
 	boom := errors.New("connection refused")
 	ft.Handle(http.MethodGet, "https://down.example.com/", Fixture{Err: boom})
 	ft.Handle(http.MethodGet, "https://slow.example.com/", Fixture{Delay: time.Minute, Body: "late"})
-	if _, err := ft.Client().Get("https://down.example.com/"); !errors.Is(err, boom) {
+	if resp, err := ft.Client().Get("https://down.example.com/"); !errors.Is(err, boom) {
+		if resp != nil {
+			resp.Body.Close()
+		}
 		t.Errorf("Err fixture: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://slow.example.com/", nil)
 	start := time.Now()
-	if _, err := ft.Client().Do(req); !errors.Is(err, context.DeadlineExceeded) {
+	if resp, err := ft.Client().Do(req); !errors.Is(err, context.DeadlineExceeded) {
+		if resp != nil {
+			resp.Body.Close()
+		}
 		t.Errorf("Delay must end with the context: %v", err)
 	}
 	if time.Since(start) > 10*time.Second {
@@ -178,10 +204,11 @@ func TestSwapDefaultTransport(t *testing.T) {
 		ft := NewFixtureTransport()
 		ft.Handle(http.MethodGet, "https://context7.com/api/v1/search?query=react", Fixture{Body: `{"results": []}`})
 		SwapDefaultTransport(t, ft)
-		if _, body := get(t, httpx.Default(), "https://context7.com/api/v1/search?query=react"); body != `{"results": []}` {
-			t.Errorf("body = %q", body)
+		if got := get(t, httpx.Default(), "https://context7.com/api/v1/search?query=react"); got.body != `{"results": []}` {
+			t.Errorf("body = %q", got.body)
 		}
-		if _, err := httpx.Default().Get("https://example.com/"); err == nil {
+		if resp, err := httpx.Default().Get("https://example.com/"); err == nil {
+			resp.Body.Close()
 			t.Error("the swapped client must not reach the network")
 		}
 	})

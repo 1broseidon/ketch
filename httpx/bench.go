@@ -346,7 +346,7 @@ func (s *benchState) serve(req *http.Request, key string) (*http.Response, error
 	if err != nil {
 		line["event"], line["error"] = "miss", err.Error()
 		s.logLine(line)
-		return nil, fmt.Errorf("%w: %s %s: %v", ErrUnrecorded, req.Method, req.URL.Redacted(), err)
+		return nil, fmt.Errorf("%w: %s %s: %w", ErrUnrecorded, req.Method, req.URL.Redacted(), err)
 	}
 	line["status"], line["bytes"] = ex.Status, len(data)
 	s.logLine(line)

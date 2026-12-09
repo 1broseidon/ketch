@@ -190,7 +190,7 @@ func (w *Web) parseLibrary(raw string) (libSpec, error) {
 	spec, err := parseLibSpec(raw)
 	switch {
 	case err != nil && !errors.Is(err, ErrLibraryRequired):
-		return libSpec{}, fmt.Errorf("%w: %v", ErrLibraryRequired, err)
+		return libSpec{}, fmt.Errorf("%w: %w", ErrLibraryRequired, err)
 	case err != nil:
 		return libSpec{}, err
 	}

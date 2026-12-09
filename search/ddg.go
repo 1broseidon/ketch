@@ -117,6 +117,7 @@ func ProbeDDG(ctx context.Context, client *http.Client, endpoint string) (health
 	if err != nil {
 		return health.StatusUnreachable, health.ErrorDetail(err)
 	}
+	defer resp.Body.Close()
 	defer health.Drain(resp)
 
 	switch resp.StatusCode {

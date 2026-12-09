@@ -124,6 +124,7 @@ func ProbeTinyFish(ctx context.Context, client *http.Client, endpoint, apiKey st
 	if err != nil {
 		return health.StatusUnreachable, health.ErrorDetail(err)
 	}
+	defer resp.Body.Close()
 	defer health.Drain(resp)
 
 	switch resp.StatusCode {
