@@ -1,14 +1,22 @@
 package main
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/1broseidon/ketch/code"
+	"github.com/1broseidon/ketch/docs"
+	"github.com/1broseidon/ketch/internal/configbase"
+	"github.com/1broseidon/ketch/internal/testutil"
+	"github.com/1broseidon/ketch/search"
 )
 
 const modulePrefix = "github.com/1broseidon/ketch/"
@@ -103,6 +111,39 @@ func checkDeniedImport(t *testing.T, rel, pkg string, denied []string) {
 	for _, bad := range denied {
 		if pkg == modulePrefix+bad || strings.HasPrefix(pkg, modulePrefix+bad+"/") {
 			t.Errorf("%s imports forbidden package %q", rel, pkg)
+		}
+	}
+}
+
+type denyNetworkTransport struct{ t *testing.T }
+
+func (d denyNetworkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	d.t.Errorf("provider performed network I/O during Usable/New: %s %s", req.Method, req.URL)
+	return nil, errors.New("network disabled in construction test")
+}
+
+// TestProvidersConstructWithoutNetwork enforces the provider registry contract:
+// Usable and New must never touch the network, and every provider Usable on an
+// empty config must construct cleanly without credentials.
+func TestProvidersConstructWithoutNetwork(t *testing.T) {
+	testutil.SwapDefaultTransport(t, denyNetworkTransport{t: t})
+	empty := &configbase.Config{}
+	for _, p := range search.Providers() {
+		usable := p.Usable(empty)
+		if _, err := p.New(empty); usable && err != nil {
+			t.Errorf("search provider %q is Usable on empty config but New failed: %v", p.ID, err)
+		}
+	}
+	for _, p := range code.Providers() {
+		usable := p.Usable(empty)
+		if _, err := p.New(empty); usable && err != nil {
+			t.Errorf("code provider %q is Usable on empty config but New failed: %v", p.ID, err)
+		}
+	}
+	for _, p := range docs.Providers() {
+		usable := p.Usable(empty)
+		if _, err := p.New(empty, docs.Deps{}); usable && err != nil {
+			t.Errorf("docs provider %q is Usable on empty config but New failed: %v", p.ID, err)
 		}
 	}
 }
