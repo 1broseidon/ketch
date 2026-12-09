@@ -124,7 +124,7 @@ func ProbeDDG(ctx context.Context, client *http.Client, endpoint string) (health
 	case http.StatusOK:
 		return health.StatusOK, ""
 	case http.StatusAccepted:
-		return health.StatusOK, "reachable (rate limited)"
+		return health.StatusRateLimited, "reachable (rate limited)"
 	default:
 		return health.StatusUnreachable, fmt.Sprintf("returned status %d", resp.StatusCode)
 	}

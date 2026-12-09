@@ -194,7 +194,7 @@ func ProbeKeenable(ctx context.Context, client *http.Client, base, apiKey string
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return health.StatusMisconfigured, "API key rejected (ketch config set keenable_api_key <key>)"
 	case http.StatusTooManyRequests:
-		return health.StatusOK, "reachable (rate limited; set a key to lift the cap)"
+		return health.StatusRateLimited, "reachable (rate limited; set a key to lift the cap)"
 	default:
 		return health.StatusUnreachable, fmt.Sprintf("returned status %d", resp.StatusCode)
 	}

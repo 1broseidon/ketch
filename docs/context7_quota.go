@@ -54,14 +54,42 @@ func formatContext7Time(t time.Time) string {
 	return t.UTC().Format("2006-01-02 15:04 UTC")
 }
 
+// context7Default429Cooldown bounds retries when Context7 returns HTTP 429
+// without a ratelimit-reset or Retry-After header.
+const context7Default429Cooldown = time.Minute
+
+// quotaState is the explicit state of a Context7 quota observation.
+type quotaState uint8
+
+const (
+	quotaUnknown quotaState = iota
+	quotaOK
+	quotaSpent
+)
+
 // context7Quota is the rate limit one Context7 response reported in its
-// ratelimit-limit, ratelimit-remaining and ratelimit-reset headers.
+// ratelimit-limit, ratelimit-remaining and ratelimit-reset headers (or a 429
+// response even when headers are absent).
 type context7Quota struct {
-	known      bool // ratelimit-remaining was present and readable
+	state      quotaState
+	known      bool // true whenever state != quotaUnknown
 	limit      int
 	remaining  int
 	reset      time.Time
 	observedAt time.Time // when the response arrived
+}
+
+func (q context7Quota) effectiveState() quotaState {
+	if q.state != quotaUnknown {
+		return q.state
+	}
+	if !q.known {
+		return quotaUnknown
+	}
+	if q.remaining == 0 {
+		return quotaSpent
+	}
+	return quotaOK
 }
 
 // parseContext7Quota reads a response's rate limit headers. ratelimit-reset
@@ -72,6 +100,11 @@ func parseContext7Quota(h http.Header, now time.Time) context7Quota {
 	q := context7Quota{observedAt: now}
 	if n, err := strconv.Atoi(strings.TrimSpace(h.Get("ratelimit-remaining"))); err == nil && n >= 0 {
 		q.known, q.remaining = true, n
+		if n == 0 {
+			q.state = quotaSpent
+		} else {
+			q.state = quotaOK
+		}
 	}
 	if n, err := strconv.Atoi(strings.TrimSpace(h.Get("ratelimit-limit"))); err == nil && n > 0 {
 		q.limit = n
@@ -81,6 +114,22 @@ func parseContext7Quota(h http.Header, now time.Time) context7Quota {
 		q.reset = resetTime(h.Get("Retry-After"), now)
 	}
 	return q
+}
+
+// parseContext7QuotaResponse combines HTTP status with rate-limit headers so a
+// 429 without ratelimit-remaining still transitions the quota into quotaSpent.
+func parseContext7QuotaResponse(status int, h http.Header, now time.Time) (context7Quota, time.Time) {
+	q := parseContext7Quota(h, now)
+	headerReset := q.reset
+	if status == http.StatusTooManyRequests || (status >= 400 && q.effectiveState() == quotaSpent) {
+		q.state = quotaSpent
+		q.known = true
+		q.remaining = 0
+		if q.reset.IsZero() {
+			q.reset = now.Add(context7Default429Cooldown)
+		}
+	}
+	return q, headerReset
 }
 
 // resetTime reads a reset header: a Unix time, or delta seconds below a
@@ -114,9 +163,9 @@ type context7QuotaTracker struct {
 	entry string                // the state file's entry for this key
 }
 
-// observe records a response's quota, when it reported one.
+// observe records a response's quota, when it transitioned to a known state.
 func (t *context7QuotaTracker) observe(q context7Quota) {
-	if t == nil || !q.known {
+	if t == nil || q.effectiveState() == quotaUnknown {
 		return
 	}
 	t.mu.Lock()
@@ -127,25 +176,33 @@ func (t *context7QuotaTracker) observe(q context7Quota) {
 	}
 }
 
-// spent is a *RateLimitError when the last quota seen, in this process or
-// (from the state file) another, says the quota is used up and it has not
-// reset yet. A quota with no reset time is asked again: there is no telling
-// when it renews. One another process saw counts for at most
-// context7StateTrust: the anonymous quota belongs to an IP address, and a
-// machine that moved networks should not wait out a month for it.
+// current returns the freshest quota record, preferring the state file when
+// present and at least as recent as the in-memory copy.
+func (t *context7QuotaTracker) current() context7Quota {
+	t.mu.Lock()
+	q := t.last
+	t.mu.Unlock()
+	if t.state == nil {
+		return q
+	}
+	if saved, ok := t.state().load(t.entry); ok && (q.effectiveState() == quotaUnknown || !saved.observedAt.Before(q.observedAt)) {
+		return saved
+	}
+	return q
+}
+
+// spent is a *RateLimitError when the freshest quota record (state file as
+// source of truth, falling back to in-memory) is in quotaSpent, within the
+// context7StateTrust window (24h), and before its reset time.
 func (t *context7QuotaTracker) spent(keyed bool, now time.Time) error {
 	if t == nil {
 		return nil
 	}
-	t.mu.Lock()
-	q := t.last
-	t.mu.Unlock()
-	if !q.known && t.state != nil {
-		if saved, ok := t.state().load(t.entry); ok && now.Sub(saved.observedAt) < context7StateTrust {
-			q = saved
-		}
+	q := t.current()
+	if q.effectiveState() != quotaSpent || q.reset.IsZero() || !now.Before(q.reset) {
+		return nil
 	}
-	if !q.known || q.remaining > 0 || q.reset.IsZero() || !now.Before(q.reset) {
+	if !q.observedAt.IsZero() && now.Sub(q.observedAt) >= context7StateTrust {
 		return nil
 	}
 	return &RateLimitError{Keyed: keyed, Limit: q.limit, Reset: q.reset}

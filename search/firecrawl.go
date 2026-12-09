@@ -232,9 +232,9 @@ func firecrawlHostedStatus(code int, key string) (health.Status, string) {
 		return health.StatusMisconfigured, "credits exhausted (ketch config set firecrawl_api_key <key>)"
 	case http.StatusTooManyRequests:
 		if key == "" {
-			return health.StatusOK, "reachable (rate limited; set a key to lift the cap)"
+			return health.StatusRateLimited, "reachable (rate limited; set a key to lift the cap)"
 		}
-		return health.StatusOK, "reachable, key accepted (rate limited)"
+		return health.StatusRateLimited, "reachable, key accepted (rate limited)"
 	default:
 		return health.StatusUnreachable, fmt.Sprintf("returned status %d", code)
 	}
@@ -251,7 +251,7 @@ func firecrawlLivenessStatus(code int, key string) (health.Status, string) {
 		}
 		return health.StatusMisconfigured, "API key rejected (ketch config set firecrawl_api_key <key>)"
 	case http.StatusTooManyRequests:
-		return health.StatusOK, "reachable (rate limited)"
+		return health.StatusRateLimited, "reachable (rate limited)"
 	case http.StatusNotFound:
 		return health.StatusUnreachable, "returned status 404 — firecrawl_url should be the API base (e.g. http://localhost:3002)"
 	default:

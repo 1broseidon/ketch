@@ -173,7 +173,7 @@ func ProbeSerply(ctx context.Context, client *http.Client, endpoint, apiKey stri
 	case http.StatusPaymentRequired:
 		return health.StatusOK, "reachable, key accepted (search credits exhausted)"
 	case http.StatusTooManyRequests:
-		return health.StatusOK, "reachable, key accepted (rate limited)"
+		return health.StatusRateLimited, "reachable, key accepted (rate limited)"
 	default:
 		return health.StatusUnreachable, fmt.Sprintf("returned status %d", resp.StatusCode)
 	}

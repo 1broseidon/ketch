@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	config "github.com/1broseidon/ketch/internal/configbase"
@@ -20,7 +21,37 @@ const AutoBackend = "auto"
 // by its own length and leave a search hanging for a minute. On a healthy
 // install the first provider answers in a second or two and this never binds;
 // it exists to cap the bad day, and the error names every provider tried.
-const autoTotalBudget = 30 * time.Second
+const (
+	autoTotalBudget       = 30 * time.Second
+	autoRateLimitCooldown = 60 * time.Second
+)
+
+// providerStateKind is the explicit health state of a provider inside Auto.
+type providerStateKind uint8
+
+const (
+	providerOK providerStateKind = iota
+	providerRateLimited
+	providerUnauthorized
+	providerDown
+)
+
+type providerState struct {
+	kind  providerStateKind
+	until time.Time
+}
+
+func classifyProviderErr(err error) providerStateKind {
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "rate limit") || strings.Contains(msg, "bot challenge") || strings.Contains(msg, "status 429") || strings.Contains(msg, "too many requests"):
+		return providerRateLimited
+	case strings.Contains(msg, "invalid api key") || strings.Contains(msg, "unauthorized") || strings.Contains(msg, "status 401") || strings.Contains(msg, "status 403"):
+		return providerUnauthorized
+	default:
+		return providerDown
+	}
+}
 
 // SelectingSearcher is a Searcher that dispatches to one of several providers.
 // Callers use it to report which provider actually answered and which ones
@@ -41,8 +72,64 @@ type Auto struct {
 	// Zero means the package defaults. NewAutoFromConfig sets the production
 	// values; tests override them to keep fallback cases fast (neither is
 	// surfaced as a flag).
-	timeout time.Duration
-	budget  time.Duration
+	timeout  time.Duration
+	budget   time.Duration
+	cooldown time.Duration
+	now      func() time.Time
+
+	mu     sync.Mutex
+	states map[string]providerState
+}
+
+func (a *Auto) clock() time.Time {
+	if a.now != nil {
+		return a.now()
+	}
+	return time.Now()
+}
+
+func (a *Auto) cooldownOrDefault() time.Duration {
+	if a.cooldown > 0 {
+		return a.cooldown
+	}
+	return autoRateLimitCooldown
+}
+
+func (a *Auto) orderedBackends(now time.Time) []namedSearcher {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.states) == 0 {
+		return a.backends
+	}
+	ready := make([]namedSearcher, 0, len(a.backends))
+	deferred := make([]namedSearcher, 0)
+	for _, b := range a.backends {
+		st := a.states[b.name]
+		if st.kind == providerRateLimited && now.Before(st.until) {
+			deferred = append(deferred, b)
+			continue
+		}
+		ready = append(ready, b)
+	}
+	return append(ready, deferred...)
+}
+
+func (a *Auto) recordOutcome(name string, err error, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.states == nil {
+		a.states = make(map[string]providerState, len(a.backends))
+	}
+	if err == nil {
+		a.states[name] = providerState{kind: providerOK}
+		return
+	}
+	kind := classifyProviderErr(err)
+	var until time.Time
+	if kind == providerRateLimited {
+		until = now.Add(a.cooldownOrDefault())
+	}
+	a.states[name] = providerState{kind: kind, until: until}
 }
 
 // AutoChain returns the providers that may serve the auto backend, in the
@@ -219,8 +306,9 @@ func (a *Auto) SearchSelect(ctx context.Context, query string, limit int) ([]Res
 	chainCtx, cancelChain := context.WithTimeout(ctx, budget)
 	defer cancelChain()
 
-	errs := make([]BackendError, 0, len(a.backends))
-	for _, backend := range a.backends {
+	order := a.orderedBackends(a.clock())
+	errs := make([]BackendError, 0, len(order))
+	for _, backend := range order {
 		if err := a.stop(ctx, chainCtx, errs); err != nil {
 			return nil, "", errs, err
 		}
@@ -228,6 +316,7 @@ func (a *Auto) SearchSelect(ctx context.Context, query string, limit int) ([]Res
 		backendCtx, cancel := context.WithTimeout(chainCtx, timeout)
 		results, err := backend.searcher.Search(backendCtx, query, limit)
 		cancel()
+		a.recordOutcome(backend.name, err, a.clock())
 		if err == nil {
 			return results, backend.name, errs, nil
 		}

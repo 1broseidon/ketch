@@ -150,7 +150,7 @@ func ProbeBrave(ctx context.Context, client *http.Client, endpoint, apiKey strin
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return health.StatusMisconfigured, "API key rejected (ketch config set brave_api_key <key>)"
 	case http.StatusTooManyRequests:
-		return health.StatusOK, "reachable, key accepted (rate limited)"
+		return health.StatusRateLimited, "reachable, key accepted (rate limited)"
 	default:
 		return health.StatusUnreachable, fmt.Sprintf("returned status %d", resp.StatusCode)
 	}

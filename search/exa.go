@@ -309,7 +309,7 @@ func ProbeExa(ctx context.Context, client *http.Client, endpoint string, keyed b
 		}
 		return health.StatusUnreachable, fmt.Sprintf("exa returned status %d", resp.StatusCode)
 	case http.StatusTooManyRequests:
-		return health.StatusOK, "reachable, key accepted (rate limited)"
+		return health.StatusRateLimited, "reachable, key accepted (rate limited)"
 	default:
 		return health.StatusUnreachable, fmt.Sprintf("exa returned status %d", resp.StatusCode)
 	}

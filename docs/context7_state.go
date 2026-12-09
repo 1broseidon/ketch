@@ -84,13 +84,17 @@ func (s *context7State) load(entry string) (context7Quota, bool) {
 	if !ok || r.ObservedAt.IsZero() {
 		return context7Quota{}, false
 	}
-	return context7Quota{known: true, limit: r.Limit, remaining: r.Remaining, reset: r.Reset, observedAt: r.ObservedAt}, true
+	st := quotaOK
+	if r.Remaining == 0 {
+		st = quotaSpent
+	}
+	return context7Quota{state: st, known: true, limit: r.Limit, remaining: r.Remaining, reset: r.Reset, observedAt: r.ObservedAt}, true
 }
 
 // save writes the entry's quota, best effort: a write that fails costs
 // only the next process a request.
 func (s *context7State) save(entry string, q context7Quota) {
-	if s == nil || !q.known {
+	if s == nil || q.effectiveState() == quotaUnknown {
 		return
 	}
 	records := s.read()

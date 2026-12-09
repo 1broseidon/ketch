@@ -342,7 +342,7 @@ func ProbeYoucom(ctx context.Context, client *http.Client, endpoint, apiKey stri
 		}
 		return health.StatusUnreachable, fmt.Sprintf("youcom returned status %d", resp.StatusCode)
 	case http.StatusTooManyRequests:
-		return health.StatusOK, "reachable (rate limited; set a key to lift the cap)"
+		return health.StatusRateLimited, "reachable (rate limited; set a key to lift the cap)"
 	default:
 		return health.StatusUnreachable, fmt.Sprintf("youcom returned status %d", resp.StatusCode)
 	}

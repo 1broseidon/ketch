@@ -26,6 +26,7 @@ type Status = health.Status
 const (
 	StatusOK            = health.StatusOK
 	StatusNoKey         = health.StatusNoKey
+	StatusRateLimited   = health.StatusRateLimited
 	StatusUnreachable   = health.StatusUnreachable
 	StatusMisconfigured = health.StatusMisconfigured
 	StatusSkipped       = health.StatusSkipped
@@ -153,11 +154,19 @@ func summarizeAutoChain(chain []string, checks []Check) (Status, string) {
 		}
 	}
 
-	var healthy []string
+	var healthy, limited []string
 	for _, name := range chain {
-		if byBackend[name].Status == StatusOK {
+		switch byBackend[name].Status {
+		case StatusOK:
 			healthy = append(healthy, name)
+		case StatusRateLimited:
+			limited = append(limited, name)
+		default:
 		}
+	}
+	if len(healthy) == 0 && len(limited) > 0 {
+		return StatusRateLimited, fmt.Sprintf("all reachable providers are rate limited (%d of %d throttled: %s)",
+			len(limited), len(chain), strings.Join(chain, " → "))
 	}
 	if len(healthy) == 0 {
 		return StatusUnreachable, fmt.Sprintf("no provider in the chain answered (%s)", strings.Join(chain, " → "))

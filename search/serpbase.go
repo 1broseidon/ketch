@@ -245,7 +245,7 @@ func ProbeSerpBase(ctx context.Context, client *http.Client, endpoint, apiKey st
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return health.StatusMisconfigured, "API key rejected (ketch config set serpbase_api_key <key>)"
 	case http.StatusTooManyRequests:
-		return health.StatusOK, "reachable, key accepted (rate limited)"
+		return health.StatusRateLimited, "reachable, key accepted (rate limited)"
 	case http.StatusPaymentRequired:
 		return health.StatusOK, "reachable, key accepted (search credits exhausted)"
 	default:
@@ -262,7 +262,7 @@ func serpBaseProbeStatus(status int) (health.Status, string) {
 	case serpBaseStatusInsufficientFunds:
 		return health.StatusOK, "reachable, key accepted (search credits exhausted)"
 	case serpBaseStatusRateLimited:
-		return health.StatusOK, "reachable, key accepted (rate limited)"
+		return health.StatusRateLimited, "reachable, key accepted (rate limited)"
 	case serpBaseStatusInvalidRequest:
 		return health.StatusUnreachable, "returned status 1000 (invalid request)"
 	default:

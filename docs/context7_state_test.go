@@ -145,3 +145,52 @@ func TestContext7KeylessStatus(t *testing.T) {
 		}
 	}
 }
+
+// A bare 429 without ratelimit-remaining or ratelimit-reset headers is still
+// recorded in the state file so the next call or process backs off instead of
+// immediately spending another request.
+func TestContext7Bare429RecordedInStateFile(t *testing.T) {
+	st := tempContext7State(t)
+	var calls int
+	handler := func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusTooManyRequests)
+	}
+	process := func() *Context7 {
+		c := newTestContext7(t, handler)
+		c.apiKey = ""
+		c.quota = &context7QuotaTracker{state: func() *context7State { return st }, entry: context7StateEntry("")}
+		return c
+	}
+
+	var rl *RateLimitError
+	if _, err := process().ResolveLibrary(context.Background(), "react", 1); !errors.As(err, &rl) || calls != 1 {
+		t.Fatalf("first call: %v after %d requests", err, calls)
+	}
+	if _, err := process().ResolveLibrary(context.Background(), "react", 1); !errors.As(err, &rl) || calls != 1 {
+		t.Fatalf("second process after bare 429: %v after %d requests, want blocked from state file", err, calls)
+	}
+}
+
+// Even an in-process tracker honours the 24h trust window and picks up newer
+// state written by another process (the state file is the source of truth).
+func TestContext7QuotaFileIsSourceOfTruthAndRespectsTrustWindow(t *testing.T) {
+	st := tempContext7State(t)
+	now := time.Now()
+	reset := now.Add(48 * time.Hour)
+	tr := &context7QuotaTracker{state: func() *context7State { return st }, entry: "keyless"}
+	tr.observe(context7Quota{state: quotaSpent, known: true, limit: 200, remaining: 0, reset: reset, observedAt: now})
+
+	if err := tr.spent(false, now.Add(time.Hour)); err == nil {
+		t.Fatal("expected spent within 24h trust window")
+	}
+	if err := tr.spent(false, now.Add(context7StateTrust+time.Minute)); err != nil {
+		t.Fatalf("in-process tracker ignored 24h trust window: %v", err)
+	}
+
+	// A newer OK record written to the file by another process clears the block.
+	st.save("keyless", context7Quota{state: quotaOK, known: true, limit: 200, remaining: 150, reset: reset, observedAt: now.Add(time.Minute)})
+	if err := tr.spent(false, now.Add(2*time.Minute)); err != nil {
+		t.Fatalf("newer file record did not clear in-process block: %v", err)
+	}
+}

@@ -425,3 +425,51 @@ func TestSelectableBackendsLeadsWithAuto(t *testing.T) {
 		t.Fatal("IsBackend must accept auto and every provider, and nothing else")
 	}
 }
+
+// A provider that returns a rate-limit error is deferred behind healthy
+// providers for the cooldown window, then retried once cooldown expires.
+func TestAutoDefersRateLimitedProviderDuringCooldown(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	var firstCalls, secondCalls int
+	first := &countSearcher{fn: func() ([]Result, error) {
+		firstCalls++
+		if firstCalls == 1 {
+			return nil, errors.New("ddg: rate limited (bot challenge)")
+		}
+		return []Result{{Title: "from-first"}}, nil
+	}}
+	second := &countSearcher{fn: func() ([]Result, error) {
+		secondCalls++
+		return []Result{{Title: "from-second"}}, nil
+	}}
+	a := &Auto{
+		backends: []namedSearcher{{name: "first", searcher: first}, {name: "second", searcher: second}},
+		timeout:  50 * time.Millisecond,
+		budget:   time.Second,
+		cooldown: 30 * time.Second,
+		now:      func() time.Time { return now },
+	}
+
+	_, winner, _, err := a.SearchSelect(context.Background(), "go", 1)
+	if err != nil || winner != "second" || firstCalls != 1 || secondCalls != 1 {
+		t.Fatalf("call 1: winner=%q err=%v calls=(%d,%d)", winner, err, firstCalls, secondCalls)
+	}
+
+	now = now.Add(10 * time.Second)
+	_, winner, _, err = a.SearchSelect(context.Background(), "go", 1)
+	if err != nil || winner != "second" || firstCalls != 1 || secondCalls != 2 {
+		t.Fatalf("call 2 during cooldown: winner=%q err=%v calls=(%d,%d)", winner, err, firstCalls, secondCalls)
+	}
+
+	now = now.Add(30 * time.Second)
+	_, winner, _, err = a.SearchSelect(context.Background(), "go", 1)
+	if err != nil || winner != "first" || firstCalls != 2 || secondCalls != 2 {
+		t.Fatalf("call 3 after cooldown: winner=%q err=%v calls=(%d,%d)", winner, err, firstCalls, secondCalls)
+	}
+}
+
+type countSearcher struct {
+	fn func() ([]Result, error)
+}
+
+func (c *countSearcher) Search(context.Context, string, int) ([]Result, error) { return c.fn() }

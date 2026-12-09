@@ -157,11 +157,11 @@ func TestProbeFirecrawlHostedStatuses(t *testing.T) {
 		wantDetail string // substring; empty skips the detail check
 	}{
 		{"keyless ok", "", http.StatusOK, StatusOK, ""},
-		{"keyless rate limited", "", http.StatusTooManyRequests, StatusOK, "rate limited"},
+		{"keyless rate limited", "", http.StatusTooManyRequests, StatusRateLimited, "rate limited"},
 		{"keyless credits", "", http.StatusPaymentRequired, StatusMisconfigured, "credits exhausted"},
 		{"keyless unauthorized", "", http.StatusUnauthorized, StatusMisconfigured, "request rejected"},
 		{"keyless forbidden", "", http.StatusForbidden, StatusOK, "keyless blocked"},
-		{"keyed rate limited", "k", http.StatusTooManyRequests, StatusOK, "key accepted"},
+		{"keyed rate limited", "k", http.StatusTooManyRequests, StatusRateLimited, "key accepted"},
 		{"keyed rejected", "k", http.StatusUnauthorized, StatusMisconfigured, "API key rejected"},
 		{"keyed forbidden", "k", http.StatusForbidden, StatusMisconfigured, "API key rejected"},
 		{"keyed credits", "k", http.StatusPaymentRequired, StatusMisconfigured, "credits exhausted"},
@@ -265,7 +265,7 @@ func TestProbeFirecrawlStatuses(t *testing.T) {
 		{"ok", http.StatusOK, StatusOK},
 		{"invalid key", http.StatusUnauthorized, StatusMisconfigured},
 		{"payment required", http.StatusPaymentRequired, StatusMisconfigured},
-		{"rate limited", http.StatusTooManyRequests, StatusOK},
+		{"rate limited", http.StatusTooManyRequests, StatusRateLimited},
 		{"server error", http.StatusBadGateway, StatusUnreachable},
 	}
 	for _, tc := range cases {
@@ -297,7 +297,7 @@ func TestProbeBraveStatuses(t *testing.T) {
 	}{
 		{"ok", http.StatusOK, StatusOK},
 		{"invalid key", http.StatusUnauthorized, StatusMisconfigured},
-		{"rate limited", http.StatusTooManyRequests, StatusOK},
+		{"rate limited", http.StatusTooManyRequests, StatusRateLimited},
 		{"server error", http.StatusBadGateway, StatusUnreachable},
 	}
 	for _, tc := range cases {
@@ -327,7 +327,7 @@ func TestProbeDDGStatuses(t *testing.T) {
 		want Status
 	}{
 		{"ok", http.StatusOK, StatusOK},
-		{"rate limited", http.StatusAccepted, StatusOK},
+		{"rate limited", http.StatusAccepted, StatusRateLimited},
 		{"blocked", http.StatusForbidden, StatusUnreachable},
 	}
 	for _, tc := range cases {
@@ -463,7 +463,7 @@ func TestProbeTavilyStatuses(t *testing.T) {
 	}{
 		{"ok", http.StatusOK, StatusOK, ""},
 		{"401", http.StatusUnauthorized, StatusMisconfigured, "tavily_api_key"},
-		{"429", http.StatusTooManyRequests, StatusOK, "rate limited"},
+		{"429", http.StatusTooManyRequests, StatusRateLimited, "rate limited"},
 		{"432", 432, StatusOK, "plan limit"},
 		{"433", 433, StatusOK, "pay-as-you-go"},
 		{"500", http.StatusInternalServerError, StatusUnreachable, "500"},
@@ -525,11 +525,11 @@ func TestProbeSerpBaseStatuses(t *testing.T) {
 		{"ok", http.StatusOK, `{"status":0}`, StatusOK, ""},
 		{"unauthorized", http.StatusOK, `{"status":1001,"error":"unauthorized"}`, StatusMisconfigured, "serpbase_api_key"},
 		{"insufficient credits", http.StatusOK, `{"status":1020,"error":"insufficient credits"}`, StatusOK, "credits"},
-		{"rate limited", http.StatusOK, `{"status":1029,"error":"rate limited"}`, StatusOK, "rate limited"},
+		{"rate limited", http.StatusOK, `{"status":1029,"error":"rate limited"}`, StatusRateLimited, "rate limited"},
 		{"invalid request", http.StatusOK, `{"status":1000,"error":"invalid request"}`, StatusUnreachable, "1000"},
 		{"http 401", http.StatusUnauthorized, `{}`, StatusMisconfigured, "serpbase_api_key"},
 		{"http 403", http.StatusForbidden, `{}`, StatusMisconfigured, "serpbase_api_key"},
-		{"http 429", http.StatusTooManyRequests, `{}`, StatusOK, "rate limited"},
+		{"http 429", http.StatusTooManyRequests, `{}`, StatusRateLimited, "rate limited"},
 		{"http 402", http.StatusPaymentRequired, `{}`, StatusOK, "credits"},
 		{"http 500", http.StatusInternalServerError, ``, StatusUnreachable, "500"},
 	}
@@ -983,6 +983,7 @@ func TestCheckBad(t *testing.T) {
 		StatusOK:            false,
 		StatusSkipped:       false,
 		StatusNoKey:         true,
+		StatusRateLimited:   true,
 		StatusUnreachable:   true,
 		StatusMisconfigured: true,
 	} {
@@ -1025,6 +1026,21 @@ func TestAutoChainCheckFailsWhenNoProviderAnswers(t *testing.T) {
 	}
 	if !strings.Contains(detail, "parallel → ddg") {
 		t.Errorf("detail = %q, want it to name the chain", detail)
+	}
+}
+
+func TestAutoChainCheckReportsRateLimitedWhenAllReachableThrottled(t *testing.T) {
+	checks := []Check{
+		{Surface: "search", Backend: "parallel", Status: StatusRateLimited},
+		{Surface: "search", Backend: "exa", Status: StatusRateLimited},
+		{Surface: "search", Backend: "ddg", Status: StatusUnreachable},
+	}
+	status, detail := summarizeAutoChain([]string{"parallel", "exa", "ddg"}, checks)
+	if status != StatusRateLimited {
+		t.Fatalf("status = %q, want rate_limited (detail %q)", status, detail)
+	}
+	if !strings.Contains(detail, "2 of 3 throttled") {
+		t.Errorf("detail = %q, want throttled count", detail)
 	}
 }
 

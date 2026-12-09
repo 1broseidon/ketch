@@ -296,7 +296,7 @@ func probeParallelKeyed(ctx context.Context, client *http.Client, endpoint, key 
 	case http.StatusPaymentRequired:
 		return health.StatusMisconfigured, "payment required for this API key (check your Parallel plan)"
 	case http.StatusTooManyRequests:
-		return health.StatusOK, "reachable, key accepted (rate limited)"
+		return health.StatusRateLimited, "reachable, key accepted (rate limited)"
 	default:
 		return health.StatusUnreachable, fmt.Sprintf("parallel returned status %d", resp.StatusCode)
 	}

@@ -149,7 +149,7 @@ func TestProbeTinyFish(t *testing.T) {
 	}{
 		{http.StatusOK, health.StatusOK},
 		{http.StatusUnauthorized, health.StatusMisconfigured},
-		{http.StatusTooManyRequests, health.StatusOK},
+		{http.StatusTooManyRequests, health.StatusRateLimited},
 		{http.StatusInternalServerError, health.StatusUnreachable},
 	} {
 		t.Run(http.StatusText(tc.code), func(t *testing.T) {

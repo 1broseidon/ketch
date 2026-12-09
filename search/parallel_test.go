@@ -344,7 +344,7 @@ func TestProbeParallel(t *testing.T) {
 		{name: "keyed ok", key: "par-secret", code: http.StatusOK, wantStatus: health.StatusOK},
 		{name: "keyed 401 is misconfigured", key: "par-secret", code: http.StatusUnauthorized, wantStatus: health.StatusMisconfigured, wantDetail: "parallel_api_key"},
 		{name: "keyed 402 is misconfigured", key: "par-secret", code: http.StatusPaymentRequired, wantStatus: health.StatusMisconfigured, wantDetail: "payment required"},
-		{name: "keyed 429 is reachable", key: "par-secret", code: http.StatusTooManyRequests, wantStatus: health.StatusOK, wantDetail: "rate limited"},
+		{name: "keyed 429 is rate limited", key: "par-secret", code: http.StatusTooManyRequests, wantStatus: health.StatusRateLimited, wantDetail: "rate limited"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

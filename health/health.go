@@ -20,6 +20,9 @@ const (
 	StatusOK Status = "ok"
 	// StatusNoKey means the backend needs a key/token and none is configured.
 	StatusNoKey Status = "no_key"
+	// StatusRateLimited means the endpoint answered and credentials were
+	// accepted, but requests are currently throttled.
+	StatusRateLimited Status = "rate_limited"
 	// StatusUnreachable means the endpoint did not answer (network error,
 	// timeout, or a server-side failure status).
 	StatusUnreachable Status = "unreachable"
@@ -103,8 +106,10 @@ func keysLabel(positions []int, total int) string {
 func statusPriority(status Status) int {
 	switch status {
 	case StatusMisconfigured:
-		return 5
+		return 6
 	case StatusUnreachable:
+		return 5
+	case StatusRateLimited:
 		return 4
 	case StatusNoKey:
 		return 3

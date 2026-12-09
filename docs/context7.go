@@ -384,11 +384,11 @@ func (c *Context7) get(ctx context.Context, op, u string) (*http.Response, error
 	if err != nil {
 		return nil, fmt.Errorf("context7 %s request failed: %w", op, err)
 	}
-	q := parseContext7Quota(resp.Header, time.Now())
+	q, headerReset := parseContext7QuotaResponse(resp.StatusCode, resp.Header, time.Now())
 	c.quota.observe(q)
-	if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 400 && q.known && q.remaining == 0) {
+	if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 400 && q.effectiveState() == quotaSpent) {
 		health.Drain(resp)
-		return nil, &RateLimitError{Keyed: c.apiKey != "", Limit: q.limit, Reset: q.reset}
+		return nil, &RateLimitError{Keyed: c.apiKey != "", Limit: q.limit, Reset: headerReset}
 	}
 	return resp, nil
 }
@@ -431,7 +431,7 @@ func ProbeContext7(ctx context.Context, client *http.Client, apiBase, apiKey str
 
 	q := parseContext7Quota(resp.Header, time.Now())
 	if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 400 && q.known && q.remaining == 0) {
-		return health.StatusOK, "reachable, key accepted (rate limited)"
+		return health.StatusRateLimited, "reachable, key accepted (rate limited)"
 	}
 	switch resp.StatusCode {
 	case http.StatusOK:

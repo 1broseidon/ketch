@@ -250,7 +250,7 @@ func TestProbeSerply(t *testing.T) {
 		{name: "401", status: http.StatusUnauthorized, want: health.StatusMisconfigured},
 		{name: "403", status: http.StatusForbidden, want: health.StatusMisconfigured},
 		{name: "402", status: http.StatusPaymentRequired, want: health.StatusOK},
-		{name: "429", status: http.StatusTooManyRequests, want: health.StatusOK},
+		{name: "429", status: http.StatusTooManyRequests, want: health.StatusRateLimited},
 		{name: "500", status: http.StatusInternalServerError, want: health.StatusUnreachable},
 	}
 	for _, tc := range tests {

@@ -192,7 +192,7 @@ func ProbeTavily(ctx context.Context, client *http.Client, endpoint, apiKey stri
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return health.StatusMisconfigured, "API key rejected (ketch config set tavily_api_key <key>)"
 	case http.StatusTooManyRequests:
-		return health.StatusOK, "reachable, key accepted (rate limited)"
+		return health.StatusRateLimited, "reachable, key accepted (rate limited)"
 	case tavilyStatusPlanLimit:
 		return health.StatusOK, "reachable, key accepted (plan limit)"
 	case tavilyStatusPaygoLimit:
