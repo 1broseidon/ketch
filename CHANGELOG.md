@@ -9,6 +9,20 @@ verbatim on the GitHub release. Versions follow
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-09
+
+**`ketch doctor` reports throttled backends as `rate_limited` instead of `ok`.** Search providers and Context7 that answer with HTTP 429 (DuckDuckGo 202, SerpBase status 1029) now show `rate_limited` in the status column and `--json` output rather than `ok` with `(rate limited)` in the detail. When every reachable provider in the `auto` search chain is throttled, `auto` reports `rate_limited` instead of `ok`.
+
+**`ketch search` (`auto`) cools down rate-limited providers for 60 seconds.** Within a running process such as `ketch mcp serve`, a provider that returns a rate limit or bot challenge is deferred to the back of the `auto` chain for 60 seconds so subsequent searches try healthy providers first.
+
+**Context7 tracks bare `429` responses and prefers fresher cross-process quota state.** A Context7 HTTP 429 with no `ratelimit-remaining` or reset header now marks the quota spent with a 1-minute default cooldown instead of leaving it unknown, and quota checks prefer the newest record on disk so a rate limit hit by another process is not masked by stale in-memory state.
+
+**Stricter `ketch docs` resolution and cache admission.** A transient error while probing a requested library version no longer silently drops a stronger project and hands resolution to a lesser rival; it fails instead. Ecosystem hints only dismiss a rival when both projects' weights are known. Resolutions where an auxiliary lookup (web search, `go.mod`, or `pkg.go.dev`) failed are no longer cached, and the resolution cache format moves to `docs-resolution/v3` so earlier entries refresh cleanly. Discovery now enforces `opTimeout` when called without a deadline and distinguishes timeouts and transport errors from missing files.
+
+**Fixed** `ketch search -b ddg` ignoring cancellation during its HTTP 202 retry wait.
+
+For Go importers: `health.StatusRateLimited` and `doctor.StatusRateLimited` are added.
+
 ## [0.22.0] - 2026-11-29
 
 **`ketch docs` reads what the search ranks first.** A question that names no library now runs one web search, the plain question as `ketch search` runs it, and reads the first result that is a readable document, then up to two more results of the same site and release, in search order. Results that are not documents are passed over by their address: Q&A and forum threads, issues, pull requests, commits, videos, social posts, and on a code forge any file that is not Markdown, reStructuredText, AsciiDoc, `.txt`, a README or a wiki page. A result that fails, or reads to almost no text, is listed under `skipped` with its cause and the next one is read. When the search gives nothing to read, one more search runs, the question + "documentation", and the note says so. 0.21 voted on a site among the results, moved to the root of its docs and read up to 24 of its pages, so a Prisma 6 question could be answered from Prisma 7; the vote, its word and owner boosts and the guessed names are gone. `--library` and a `name@version` that resolve confirms still choose the docs, and then the site's results are read at their exact addresses, up to three of one release, with more pages read only for an identifier none of them holds (`widened`). On 32 unseen questions, with each question's search recorded once and replayed to every build and the answers graded blind, the answers held 108 of 128 facts under the default provider chain, against 79 for 0.21.1 and 98 for `ketch search` followed by reading its top result. With every search through Firecrawl alone, which returned nothing for a quarter of the questions, they held 65 of 116 before the second search was added, against 44 and 66.
