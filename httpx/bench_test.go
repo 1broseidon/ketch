@@ -29,8 +29,17 @@ func withBench(t *testing.T, env map[string]string) {
 	for _, k := range []string{envRecord, envReplay, envBodies, envLog} {
 		t.Setenv(k, env[k])
 	}
-	benchOnce = sync.OnceValue(loadBench)
-	t.Cleanup(func() { benchOnce = sync.OnceValue(loadBench) })
+	var opened *benchState
+	benchOnce = sync.OnceValue(func() *benchState {
+		opened = loadBench()
+		return opened
+	})
+	t.Cleanup(func() {
+		if opened != nil && opened.log != nil {
+			_ = opened.log.Close()
+		}
+		benchOnce = sync.OnceValue(loadBench)
+	})
 }
 
 func benchDo(t *testing.T, c *http.Client, method, u, body string) (int, string, error) {
