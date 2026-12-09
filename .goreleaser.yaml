@@ -39,12 +39,9 @@ archives:
 # from it. The Windows archives are zip, which winget consumes as a portable
 # installer nested in the archive — no MSI and no code signing needed.
 #
-# Requires a WINGET_TOKEN secret: the default GITHUB_TOKEN is scoped to this
-# repository and can neither push to the fork nor open a PR on microsoft's.
-#
-# Currently skipped: release.yml passes --skip=winget until the first
-# manifest PR (microsoft/winget-pkgs#437139) is approved and the token can
-# open PRs there. The block stays so re-enabling is one flag.
+# Requires a WINGET_TOKEN secret (classic PAT with public_repo scope): the
+# default GITHUB_TOKEN is scoped to this repository and can neither push to
+# the fork nor open a PR on microsoft/winget-pkgs.
 winget:
   - name: ketch
     publisher: 1broseidon
@@ -108,4 +105,4 @@ snapshot:
 
 release:
   footer: |
-    **Install:** `brew install ketch`, `npx ketch-cli`, or `curl -fsSL https://ketch.run/install | sh`. Full details in the [CHANGELOG](https://github.com/1broseidon/ketch/blob/main/CHANGELOG.md).
+    **Install:** `brew install ketch`, `winget install 1broseidon.ketch`, `npx ketch-cli`, or `curl -fsSL https://ketch.run/install | sh`. Full details in the [CHANGELOG](https://github.com/1broseidon/ketch/blob/main/CHANGELOG.md).

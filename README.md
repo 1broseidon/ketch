@@ -32,6 +32,9 @@ curl -fsSL https://ketch.run/install | sh
 # Homebrew
 brew install ketch
 
+# Windows (winget)
+winget install 1broseidon.ketch
+
 # npm
 npm install -g ketch-cli
 
