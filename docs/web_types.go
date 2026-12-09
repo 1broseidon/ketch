@@ -105,6 +105,10 @@ type pkgInfo struct {
 	// https://docs.rs/<crate>/latest/<ident>/, https://pkg.go.dev/<module>;
 	// "" for registries that host none.
 	registryDocs string
+	// repoLookupErr records a non-404 failure while looking up secondary
+	// repository metadata (pkg.go.dev for Go modules) so degraded lookups are
+	// never admitted to the resolution cache.
+	repoLookupErr error
 	// readme is the README the registry publishes with the package (PyPI's
 	// description), as written: the owner's own words, whose links give
 	// the evidence edge readmeEvidence reads. "" when the registry sends

@@ -83,6 +83,29 @@ type project struct {
 	// rivalOnly marks a project weighed against a pick but never verified
 	// itself: deprecated npm packages of the name (registryProjects).
 	rivalOnly bool
+	verdict   projectVerdict
+}
+
+// projectVerdict is the explicit disposition of a candidate project during
+// resolution so failures and drops are never conflated.
+type projectVerdict int
+
+const (
+	verdictPending projectVerdict = iota
+	verdictPicked
+	verdictDominated
+	verdictRivalUnweighed
+	verdictRivalUnverified
+	verdictRivalUnanswered
+	verdictVersionMissing
+	verdictVersionFailed
+	verdictDropped
+)
+
+func (p *project) setVerdict(v projectVerdict) {
+	if p != nil {
+		p.verdict = v
+	}
 }
 
 // label names the project in reasons: its first package ("pypi click"),
@@ -155,26 +178,52 @@ func (p *project) specs() []string {
 // In a keyless resolution, where GitHub is never asked, it is the
 // project's registry popularity in weekly downloads instead (popKnown,
 // web_popularity.go): the same role, decided the same way.
-func (p *project) stars() int {
+// weightState classifies a project's popularity weight so "unread", "absent",
+// "source failed", and "known zero" are never conflated behind a -1 sentinel.
+type weightState int
+
+const (
+	weightUnread weightState = iota // weight source has not been queried yet
+	weightAbsent                    // no repository or package weight source exists
+	weightFailed                    // weight source errored or was rate-limited
+	weightKnown                     // verified numeric weight (including 0)
+)
+
+// projectWeight is a project's classified popularity weight.
+type projectWeight struct {
+	state weightState
+	value int
+}
+
+// weight classifies the project's GitHub stars or keyless weekly downloads.
+func (p *project) weight() projectWeight {
+	if p == nil {
+		return projectWeight{state: weightAbsent, value: -1}
+	}
 	switch {
 	case p.info != nil:
-		return p.info.stars
+		return projectWeight{state: weightKnown, value: p.info.stars}
 	case p.repoGone:
-		return 0
+		return projectWeight{state: weightKnown, value: 0}
 	case p.popKnown:
-		return int(min(p.pop, int64(maxWeight)))
+		return projectWeight{state: weightKnown, value: int(min(p.pop, int64(maxWeight)))}
+	case p.repoErr != nil || p.popErr != nil:
+		return projectWeight{state: weightFailed, value: -1}
+	case p.repo.isZero() && len(p.pkgs) == 0:
+		return projectWeight{state: weightAbsent, value: -1}
+	default:
+		return projectWeight{state: weightUnread, value: -1}
 	}
-	return -1
 }
+
+func (p *project) stars() int { return p.weight().value }
 
 // maxWeight caps a weight so it fits an int anywhere.
 const maxWeight = 1<<31 - 1
 
 // weightUnread reports a weight a source failed to report: GitHub's stars
 // (a rate limit, an outage), or, keyless, a registry's download count.
-func (p *project) weightUnread() bool {
-	return p.info == nil && (p.repoErr != nil || p.popErr != nil)
-}
+func (p *project) weightUnread() bool { return p.weight().state == weightFailed }
 
 // weightText is a project's weight as an error states it: stars, or
 // weekly downloads in a keyless resolution.
@@ -284,6 +333,7 @@ type webMatch struct {
 type resolveLog struct {
 	rejected []string // "npm click: repo uggedal/click not found"
 	failed   []error  // a 5xx, a network error, a rate limit
+	degraded []error  // auxiliary source failures that keep a pick out of the cache
 	// missed are the failures that may have hidden a library: what a
 	// single-library context must not answer past (resolveOne).
 	missed []missedSource
@@ -528,6 +578,24 @@ func (l *resolveLog) rateLimited() *ghRateLimitError {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.limit
+}
+
+// markIncomplete records an auxiliary failure (web search, go.mod check,
+// pkg.go.dev repo lookup) that must prevent caching a degraded pick.
+func (l *resolveLog) markIncomplete(err error) {
+	if l == nil || err == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.degraded = append(l.degraded, err)
+}
+
+// complete reports a resolution with no failed or degraded sources.
+func (l *resolveLog) complete() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.failed) == 0 && len(l.degraded) == 0
 }
 
 func (l *resolveLog) snapshot() ([]string, []error) {
@@ -883,8 +951,8 @@ func (w *Web) resolveOnce(ctx context.Context, spec libSpec) (m webMatch, cachea
 			return webMatch{}, false, err
 		}
 	}
-	_, failed := log.snapshot()
-	return m, len(failed) == 0, nil
+	m.proj.setVerdict(verdictPicked)
+	return m, log.complete(), nil
 }
 
 // answerPastFailures checks the one library picked for spec against the
@@ -924,6 +992,7 @@ func answerPastFailures(spec libSpec, m webMatch, matches []webMatch, log *resol
 		var names []string
 		var errs []error
 		for _, p := range unread {
+			p.setVerdict(verdictRivalUnweighed)
 			names = append(names, p.label())
 			errs = append(errs, p.repoErr)
 		}
@@ -935,6 +1004,9 @@ func answerPastFailures(spec libSpec, m webMatch, matches []webMatch, log *resol
 		msg = fmt.Sprintf("web: %q resolved only to docs a package index hosts, %s, but %s, which may be the library meant; retry, or pass the library you mean as a docs URL or package spec",
 			spec.raw, m.root, joinErrors(missedErrs(rival)))
 	case len(rival) > 0:
+		for _, r := range rival {
+			r.proj.setVerdict(verdictRivalUnanswered)
+		}
 		msg = fmt.Sprintf("web: %q resolved to %s (%s), but %s did not answer (%s), which may be the library meant or outweigh it; retry, or pass the library you mean as a docs URL or package spec",
 			spec.raw, m.root, weightText(m.proj, m.stars), rivalNames(rival), joinErrors(missedErrs(rival)))
 	default:
@@ -1125,6 +1197,7 @@ func (w *Web) addRepoPackage(ctx context.Context, spec libSpec, p *project, eco 
 		log.reject("github %s: %s %s names github.com/%s, not it", p.repo, eco, name, pkg.repo)
 		return
 	}
+	log.markIncomplete(pkg.repoLookupErr)
 	p.pkgs = append(p.pkgs, pkg)
 	p.exact = p.exact || exactName(spec, pkg)
 }
@@ -1144,6 +1217,9 @@ func (w *Web) realGoModule(ctx context.Context, module string, log *resolveLog) 
 	}
 	has, err := gm.hasGoMod(ctx, module)
 	if err != nil || !has {
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			log.markIncomplete(fmt.Errorf("go %s: %w", module, err))
+		}
 		log.reject("go %s: no go.mod on pkg.go.dev, not a Go module (%v)", module, err)
 		return false
 	}
@@ -1232,6 +1308,7 @@ func (w *Web) registryProjects(ctx context.Context, spec libSpec, log *resolveLo
 			deprecated = append(deprecated, l.info)
 		default:
 			log.knowName()
+			log.markIncomplete(l.info.repoLookupErr)
 			pkgs = append(pkgs, l.info)
 		}
 	}
@@ -2801,7 +2878,7 @@ func sameSite(a, b *url.URL) bool {
 // with a repository, or, with none, against the repositories the hits
 // link to. It returns the matches and any projects it made.
 func (r *resolution) lastResort(ctx context.Context, projects []*project) ([]webMatch, []*project) {
-	cands := r.w.lastResortSearch(ctx, searchName(r.spec))
+	cands := r.w.lastResortSearchLogged(ctx, searchName(r.spec), r.log)
 	if len(cands) == 0 {
 		return nil, nil
 	}
@@ -2912,10 +2989,17 @@ func searchName(spec libSpec) string {
 // (SearXNG on localhost) may redirect within its own network; the hits'
 // pages are fetched under the check as usual.
 func (w *Web) lastResortSearch(ctx context.Context, name string) []rootCandidate {
+	return w.lastResortSearchLogged(ctx, name, nil)
+}
+
+func (w *Web) lastResortSearchLogged(ctx context.Context, name string, log *resolveLog) []rootCandidate {
 	if strings.TrimSpace(name) == "" {
 		return nil
 	}
-	results, _ := w.searchHits(ctx, name+" documentation")
+	results, err := w.searchHits(ctx, name+" documentation")
+	if err != nil {
+		log.markIncomplete(fmt.Errorf("web search: %w", err))
+	}
 	return hitRoots(results, name)
 }
 
@@ -3190,8 +3274,10 @@ func (r *resolution) pruneDominated(groups []matchGroup) []matchGroup {
 		switch {
 		case i == top:
 		case m.stars < 0:
+			groups[i].proj.setVerdict(verdictDominated)
 			r.log.reject("%s: outweighed by %s (%d stars, to docs only a package index hosts and no star count)", m.project, t.project, t.stars)
 		default:
+			groups[i].proj.setVerdict(verdictDominated)
 			r.log.reject("%s: outweighed by %s (%d stars to %d)", m.project, t.project, t.stars, m.stars)
 		}
 	}
@@ -3278,7 +3364,16 @@ func (r *resolution) finish(ctx context.Context, matches []webMatch) ([]webMatch
 	for i := range n {
 		if errs[i] == nil {
 			kept = append(kept, matches[i])
+			continue
 		}
+		if errors.Is(errs[i], ErrNotFound) {
+			matches[i].proj.setVerdict(verdictVersionMissing)
+			continue
+		}
+		// A transient/upstream version-probe failure must not silently drop a
+		// stronger project and hand the pick to a lesser one.
+		matches[i].proj.setVerdict(verdictVersionFailed)
+		r.log.failFor(matches[i].proj, errs[i])
 	}
 	if len(kept) == 0 {
 		return nil, errs[0]

@@ -8,7 +8,7 @@ import (
 
 // resolutionCacheVersion versions the cached value's shape and the rules
 // that produced it: a change to either starts a fresh cache.
-const resolutionCacheVersion = "docs-resolution/v2"
+const resolutionCacheVersion = "docs-resolution/v3"
 
 // cachedResolution is what the resolution cache keeps for one pick.
 type cachedResolution struct {

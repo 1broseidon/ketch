@@ -893,15 +893,17 @@ func (c *pkgClient) lookupGo(ctx context.Context, module string) (pkgInfo, error
 		return pkgInfo{}, err
 	}
 	repo := latest.Origin.URL
+	var repoErr error
 	if repo == "" {
-		repo = c.pkgsiteRepo(ctx, module)
+		repo, repoErr = c.pkgsiteRepo(ctx, module)
 	}
 	return pkgInfo{
-		eco:          ecoGo,
-		name:         module,
-		version:      latest.Version,
-		repoURL:      metaText(repo),
-		registryDocs: pkgsiteBase + "/" + module,
+		eco:           ecoGo,
+		name:          module,
+		version:       latest.Version,
+		repoURL:       metaText(repo),
+		registryDocs:  pkgsiteBase + "/" + module,
+		repoLookupErr: repoErr,
 	}, nil
 }
 
@@ -920,15 +922,19 @@ func (c *pkgClient) hasGoMod(ctx context.Context, module string) (bool, error) {
 	return m.HasGoMod, nil
 }
 
-// pkgsiteRepo is the repository pkg.go.dev records for module, or "".
-func (c *pkgClient) pkgsiteRepo(ctx context.Context, module string) string {
+// pkgsiteRepo is the repository pkg.go.dev records for module, or "". A
+// non-404 error is returned so callers know the lookup was degraded.
+func (c *pkgClient) pkgsiteRepo(ctx context.Context, module string) (string, error) {
 	var m struct {
 		RepoURL string `json:"repoUrl"`
 	}
-	if c.get(ctx, "pkg.go.dev "+module, c.pkgsite+"/v1/module/"+module, pkgMaxBody, decodeJSON(&m)) != nil {
-		return ""
+	if err := c.get(ctx, "pkg.go.dev "+module, c.pkgsite+"/v1/module/"+module, pkgMaxBody, decodeJSON(&m)); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return "", nil
+		}
+		return "", err
 	}
-	return m.RepoURL
+	return m.RepoURL, nil
 }
 
 // goEscapePath case-encodes a module path for the proxy: each upper-case

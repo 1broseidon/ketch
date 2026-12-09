@@ -39,6 +39,7 @@ func (r *resolution) runKeyless(ctx context.Context) []webMatch {
 		go func() {
 			results, err := r.w.searchHits(ctx, r.searchQuery(ctx))
 			if err != nil {
+				r.log.markIncomplete(fmt.Errorf("web search: %w", err))
 				r.log.reject("web search: %v", err)
 			}
 			hits <- results
@@ -302,6 +303,7 @@ func (r *resolution) hitPackageProject(ctx context.Context, ref pkgRef) *project
 		}
 		return nil
 	}
+	r.log.markIncomplete(pkg.repoLookupErr)
 	return &project{key: pkg.spec(), pkgs: []pkgInfo{pkg}, repo: pkg.repo, exact: exactName(r.spec, pkg), fromSearch: true, fromHits: true}
 }
 
@@ -397,8 +399,10 @@ func (w *Web) keylessRivals(spec libSpec, m webMatch, matches []webMatch, log *r
 		seen[p.key] = true
 		switch blocks, err := rivalBlocks(p, m, !log.hasOfferedSite(p.key)); {
 		case err != nil:
+			p.setVerdict(verdictRivalUnweighed)
 			unread = append(unread, err)
 		case blocks:
+			p.setVerdict(verdictRivalUnverified)
 			stronger = append(stronger, p)
 		}
 	}
@@ -474,10 +478,19 @@ func rivalOf(p *project, m webMatch, matched map[string]bool, hint []ecosystem) 
 		return false // a deprecated namesake does not stand in a docs site's way (registryProjects)
 	case !p.repo.isZero() && m.proj.isRepo(p.repo):
 		return false // another registry's package of the pick's own repository
-	case len(hint) > 0 && hinted(m.proj, hint) && !hinted(p, hint) && (!p.popKnown || !outweighsBy(p.pop, int64(m.stars))):
-		return false // the hint settles a contest the rival does not dominate
+	case hintSettlesRival(p, m, hint):
+		return false
 	}
 	return true
+}
+
+// hintSettlesRival reports whether an ecosystem hint cleanly dismisses rival p
+// in favour of pick m: only when both weights are known and p does not dominate.
+func hintSettlesRival(p *project, m webMatch, hint []ecosystem) bool {
+	if len(hint) == 0 || !hinted(m.proj, hint) || hinted(p, hint) {
+		return false
+	}
+	return p.weight().state == weightKnown && m.proj.weight().state == weightKnown && !outweighsBy(p.pop, int64(m.stars))
 }
 
 // applyHint narrows a single-library contest to the projects in the
@@ -630,6 +643,7 @@ func (w *Web) goNameProjects(ctx context.Context, spec libSpec, log *resolveLog)
 				return
 			}
 			log.knowName()
+			log.markIncomplete(pkg.repoLookupErr)
 			key := pkg.spec()
 			if !pkg.repo.isZero() {
 				key = pkg.repo.spec()
