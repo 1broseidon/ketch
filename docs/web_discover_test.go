@@ -2,6 +2,8 @@ package docs
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -80,6 +82,9 @@ func TestWebSitemapBudget(t *testing.T) {
 	}
 	if !slices.Contains(site.tried, "links on https://docs.djangoproject.com/en/5.2/") {
 		t.Errorf("tried = %v, want the root page's links after the sitemaps", site.tried)
+	}
+	if !site.incomplete {
+		t.Errorf("site.incomplete = false, want true when sitemap budget cuts discovery short")
 	}
 }
 
@@ -308,5 +313,134 @@ func TestWebCollapseVersionCopies(t *testing.T) {
 		if len(out) != 1 || out[0].link.url.String() != tc.want {
 			t.Errorf("collapse %v = %v, want %s", tc.links, out, tc.want)
 		}
+	}
+}
+
+type probeTestFetcher struct {
+	fn func(ctx context.Context, rawURL string) (RawContent, error)
+}
+
+func (f probeTestFetcher) FetchRaw(ctx context.Context, rawURL string) (RawContent, error) {
+	return f.fn(ctx, rawURL)
+}
+
+func (f probeTestFetcher) FetchPage(context.Context, string) (PageContent, error) {
+	return PageContent{}, ErrNotFound
+}
+
+func TestProbeOutcomeDistinguishesTimeoutErrorAndMissing(t *testing.T) {
+	root, _ := parseWebRoot("https://docs.example.test/")
+	cases := []struct {
+		name string
+		loc  string
+		fn   func(context.Context, string) (RawContent, error)
+		want probeStatus
+	}{
+		{
+			name: "hit",
+			loc:  "https://docs.example.test/llms.txt",
+			fn: func(_ context.Context, u string) (RawContent, error) {
+				return RawContent{Body: []byte("# Docs"), ContentType: "text/plain", URL: u}, nil
+			},
+			want: probeHit,
+		},
+		{
+			name: "not found",
+			loc:  "https://docs.example.test/llms.txt",
+			fn: func(context.Context, string) (RawContent, error) {
+				return RawContent{}, fmt.Errorf("status 404: %w", ErrNotFound)
+			},
+			want: probeMissing,
+		},
+		{
+			name: "html fallback",
+			loc:  "https://docs.example.test/llms.txt",
+			fn: func(_ context.Context, u string) (RawContent, error) {
+				return RawContent{Body: []byte("<!doctype html><html><body>404</body></html>"), ContentType: "text/html", URL: u}, nil
+			},
+			want: probeMissing,
+		},
+		{
+			name: "off host",
+			loc:  "https://other.example.test/llms.txt",
+			fn: func(_ context.Context, u string) (RawContent, error) {
+				return RawContent{Body: []byte("# Other"), ContentType: "text/plain", URL: u}, nil
+			},
+			want: probeMissing,
+		},
+		{
+			name: "timeout",
+			loc:  "https://docs.example.test/llms.txt",
+			fn: func(ctx context.Context, _ string) (RawContent, error) {
+				<-ctx.Done()
+				return RawContent{}, ctx.Err()
+			},
+			want: probeTimeout,
+		},
+		{
+			name: "server error",
+			loc:  "https://docs.example.test/llms.txt",
+			fn: func(context.Context, string) (RawContent, error) {
+				return RawContent{}, errors.New("fetching llms.txt: status 502")
+			},
+			want: probeError,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := NewWeb(probeTestFetcher{fn: tc.fn})
+			w.probeTimeout = 20 * time.Millisecond
+			if got := w.probeOutcome(context.Background(), root, tc.loc).status; got != tc.want {
+				t.Fatalf("probeOutcome(%s) = %d, want %d", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDiscoverMarksIncompleteOnProbeTimeoutAndSitemapBudget(t *testing.T) {
+	root, _ := parseWebRoot("https://docs.example.test/")
+	// A timed-out llms.txt must mark the discovered site incomplete rather than
+	// looking identical to a clean 404.
+	w := NewWeb(probeTestFetcher{fn: func(ctx context.Context, u string) (RawContent, error) {
+		switch u {
+		case "https://docs.example.test/llms.txt":
+			<-ctx.Done()
+			return RawContent{}, ctx.Err()
+		case "https://docs.example.test/sitemap.xml":
+			return RawContent{
+				Body:        []byte(`<urlset><url><loc>https://docs.example.test/guide</loc></url></urlset>`),
+				ContentType: "application/xml",
+				URL:         u,
+			}, nil
+		default:
+			return RawContent{}, fmt.Errorf("status 404: %w", ErrNotFound)
+		}
+	}})
+	w.probeTimeout = 20 * time.Millisecond
+	site, err := w.discover(context.Background(), root)
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	if !site.incomplete || !slices.Contains(site.probeFailures, "https://docs.example.test/llms.txt (timeout)") {
+		t.Fatalf("site.incomplete=%v probeFailures=%v, want timeout recorded", site.incomplete, site.probeFailures)
+	}
+
+	// Clean 404 on llms.txt + complete sitemap leaves site.incomplete == false.
+	wClean := NewWeb(probeTestFetcher{fn: func(_ context.Context, u string) (RawContent, error) {
+		if u == "https://docs.example.test/sitemap.xml" {
+			return RawContent{
+				Body:        []byte(`<urlset><url><loc>https://docs.example.test/guide</loc></url></urlset>`),
+				ContentType: "application/xml",
+				URL:         u,
+			}, nil
+		}
+		return RawContent{}, fmt.Errorf("status 404: %w", ErrNotFound)
+	}})
+	cleanSite, err := wClean.discover(context.Background(), root)
+	if err != nil {
+		t.Fatalf("discover clean: %v", err)
+	}
+	if cleanSite.incomplete || len(cleanSite.probeFailures) != 0 {
+		t.Fatalf("clean discovery marked incomplete=%v failures=%v", cleanSite.incomplete, cleanSite.probeFailures)
 	}
 }

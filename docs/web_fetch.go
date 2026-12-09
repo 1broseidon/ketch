@@ -105,26 +105,60 @@ func looksLikeHTML(body []byte, contentType string) bool {
 	return strings.Contains(strings.ToLower(contentType), "html") && bytes.HasPrefix(head, []byte("<"))
 }
 
-// probe fetches a discovery file under the per-probe timeout and returns it
-// with the URL it was served from. Any failure reports ok=false: a missing
-// file, an HTML stand-in for one, or a response from another host (a
-// redirect off the docs host makes the file someone else's).
-func (w *Web) probe(ctx context.Context, root webRoot, loc string) ([]byte, *url.URL, bool) {
+// probeStatus classifies a discovery file probe so a timeout or transport
+// failure is never conflated with a missing file or HTML fallback.
+type probeStatus int
+
+const (
+	probeHit     probeStatus = iota // non-empty, non-HTML file served from the root's host
+	probeMissing                    // 404/410, empty body, HTML fallback, or off-host/bad URL
+	probeTimeout                    // probe or caller deadline exceeded
+	probeError                      // 5xx, transport failure, oversized body, or cancellation
+)
+
+// probeResult is the typed outcome of probing one discovery file.
+type probeResult struct {
+	status probeStatus
+	body   []byte
+	from   *url.URL
+	err    error
+}
+
+// probeOutcome fetches a discovery file under the per-probe timeout (capped by
+// any shorter caller deadline) and classifies the result.
+func (w *Web) probeOutcome(ctx context.Context, root webRoot, loc string) probeResult {
 	requested, err := url.Parse(loc)
 	if err != nil || !root.sameHost(requested) {
-		return nil, nil, false
+		return probeResult{status: probeMissing, err: err}
 	}
 	pctx, cancel := context.WithTimeout(ctx, w.probeTimeout)
 	defer cancel()
 	raw, err := w.fetcher.FetchRaw(pctx, loc)
-	if err != nil || len(bytes.TrimSpace(raw.Body)) == 0 || looksLikeHTML(raw.Body, raw.ContentType) {
-		return nil, nil, false
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrNotFound):
+			return probeResult{status: probeMissing, err: err}
+		case errors.Is(err, context.DeadlineExceeded) || errors.Is(pctx.Err(), context.DeadlineExceeded):
+			return probeResult{status: probeTimeout, err: err}
+		default:
+			return probeResult{status: probeError, err: err}
+		}
+	}
+	if len(bytes.TrimSpace(raw.Body)) == 0 || looksLikeHTML(raw.Body, raw.ContentType) {
+		return probeResult{status: probeMissing}
 	}
 	from, err := servedFrom(requested, raw.URL, root.sameHost)
 	if err != nil {
-		return nil, nil, false
+		return probeResult{status: probeMissing, err: err}
 	}
-	return raw.Body, from, true
+	return probeResult{status: probeHit, body: raw.Body, from: from}
+}
+
+// probe fetches a discovery file under the per-probe timeout and returns it
+// with the URL it was served from when the probe hits.
+func (w *Web) probe(ctx context.Context, root webRoot, loc string) ([]byte, *url.URL, bool) {
+	res := w.probeOutcome(ctx, root, loc)
+	return res.body, res.from, res.status == probeHit
 }
 
 // fetchOne fetches a candidate: Markdown links through FetchRaw (falling

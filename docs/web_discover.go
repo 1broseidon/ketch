@@ -30,6 +30,25 @@ type webSite struct {
 	// its generator publishes one (web_searchindex.go): a second ranking
 	// of the candidates, by what the pages say.
 	index []webSection
+	// incomplete is true when a discovery probe timed out or errored, or a
+	// sitemap budget/cap cut discovery short.
+	incomplete    bool
+	probeFailures []string
+}
+
+func (s *webSite) noteProbe(loc string, res probeResult) {
+	if s == nil {
+		return
+	}
+	switch res.status {
+	case probeTimeout:
+		s.incomplete = true
+		s.probeFailures = append(s.probeFailures, loc+" (timeout)")
+	case probeError:
+		s.incomplete = true
+		s.probeFailures = append(s.probeFailures, loc+" (error)")
+	case probeHit, probeMissing:
+	}
 }
 
 // discover finds the site's pages, cheapest source first:
@@ -62,6 +81,11 @@ type webSite struct {
 // nothing else turned up. An llms.txt that names little of the query is
 // widened later with step 2's sources (widenLLMS).
 func (w *Web) discover(ctx context.Context, root webRoot) (webSite, error) {
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline && w.opTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, w.opTimeout)
+		defer cancel()
+	}
 	var site webSite
 	if w.discoverLLMS(ctx, root, &site) {
 		return site, nil
@@ -98,7 +122,7 @@ func (w *Web) discoverSitemap(ctx context.Context, root webRoot, site *webSite) 
 	if !hostDiscovery(root).sitemaps {
 		return false
 	}
-	sitemap := w.sitemapLinks(ctx, root, &site.tried)
+	sitemap := w.sitemapLinks(ctx, root, site)
 	if !usefulSitemap(sitemap, root) {
 		return false
 	}
@@ -116,13 +140,13 @@ func (w *Web) discoverSitemap(ctx context.Context, root webRoot, site *webSite) 
 func (w *Web) discoverLLMS(ctx context.Context, root webRoot, site *webSite) bool {
 	probes := hostDiscovery(root)
 	if probes.llms {
-		llms := w.findLLMSTxt(ctx, root, &site.tried)
+		llms := w.findLLMSTxtSite(ctx, root, &site.tried, site)
 		if llms.url != nil {
 			var index []webLink
 			llms.links, index = splitIndexLinks(llms.links)
-			site.pages = w.fullText(ctx, root, llms, &site.tried)
+			site.pages = w.fullText(ctx, root, llms, site)
 			if len(site.pages) == 0 && len(llms.links) == 0 && len(index) > 0 {
-				site.pages, llms.links = w.indexFiles(ctx, root, llms, index, &site.tried)
+				site.pages, llms.links = w.indexFiles(ctx, root, llms, index, site)
 			}
 			if len(site.pages) > 0 || len(llms.links) > 0 {
 				site.links, site.llms = llms.links, true
@@ -357,25 +381,32 @@ func splitIndexLinks(links []webLink) (pages, index []webLink) {
 // page, and the file's own page links are kept. A chunk naming no page is
 // dropped: the index file is not a page to show. Version and locale copies
 // of one page (guides for 5.x and 4.x) collapse as candidate links do.
-func (w *Web) indexFiles(ctx context.Context, root webRoot, llms llmsTxt, index []webLink, tried *[]string) ([]webPage, []webLink) {
+func (w *Web) indexFiles(ctx context.Context, root webRoot, llms llmsTxt, index []webLink, site *webSite) ([]webPage, []webLink) {
 	files := index[:min(len(index), webMaxIndexFiles)]
 	if i := slices.IndexFunc(index, isFullIndex); i >= 0 {
 		files = index[i : i+1]
 	}
+	results := make([]probeResult, len(files))
 	bodies := make([][]byte, len(files))
 	served := make([]*url.URL, len(files))
 	var wg sync.WaitGroup
 	for i, f := range files {
-		*tried = append(*tried, f.url.String())
+		loc := f.url.String()
+		site.tried = append(site.tried, loc)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if body, from, ok := w.probe(ctx, root, f.url.String()); ok {
-				bodies[i], served[i] = body, from
+			res := w.probeOutcome(ctx, root, loc)
+			results[i] = res
+			if res.status == probeHit {
+				bodies[i], served[i] = res.body, res.from
 			}
 		}()
 	}
 	wg.Wait()
+	for i, f := range files {
+		site.noteProbe(f.url.String(), results[i])
+	}
 	var pages []webPage
 	var links []webLink
 	seenPage, seenLink := map[string]bool{}, map[string]bool{}
@@ -460,14 +491,19 @@ func (l llmsTxt) pageTitled(title string, chunkTitles map[string]int) *url.URL {
 // first file with in-scope links wins; a file with none still supplies the
 // site's title and description and stays the llms-full.txt anchor.
 func (w *Web) findLLMSTxt(ctx context.Context, root webRoot, tried *[]string) llmsTxt {
+	return w.findLLMSTxtSite(ctx, root, tried, nil)
+}
+
+func (w *Web) findLLMSTxtSite(ctx context.Context, root webRoot, tried *[]string, site *webSite) llmsTxt {
 	var found llmsTxt
 	for _, loc := range uniqueStrings(root.at("llms.txt"), root.origin()+"/llms.txt") {
 		*tried = append(*tried, loc)
-		body, from, ok := w.probe(ctx, root, loc)
-		if !ok {
+		res := w.probeOutcome(ctx, root, loc)
+		site.noteProbe(loc, res)
+		if res.status != probeHit {
 			continue
 		}
-		parsed := parseLLMSTxt(string(body), from, root)
+		parsed := parseLLMSTxt(string(res.body), res.from, root)
 		if found.url == nil {
 			found = parsed
 		} else if found.title == "" {
@@ -623,13 +659,15 @@ func isPageURL(u *url.URL) bool {
 // into pages, or nil when it is absent, over maxFullBytes, yields no
 // in-scope page, or mostly cannot say which page a chunk came from while
 // llms.txt has page links to fetch instead.
-func (w *Web) fullText(ctx context.Context, root webRoot, llms llmsTxt, tried *[]string) []webPage {
+func (w *Web) fullText(ctx context.Context, root webRoot, llms llmsTxt, site *webSite) []webPage {
 	loc := llms.url.ResolveReference(&url.URL{Path: "llms-full.txt"}).String()
-	*tried = append(*tried, loc)
-	body, full, ok := w.probe(ctx, root, loc)
-	if !ok || len(body) > w.maxFullBytes {
+	site.tried = append(site.tried, loc)
+	res := w.probeOutcome(ctx, root, loc)
+	site.noteProbe(loc, res)
+	if res.status != probeHit || len(res.body) > w.maxFullBytes {
 		return nil
 	}
+	body, full := res.body, res.from
 	chunks := splitFullText(string(body))
 	chunkTitles := map[string]int{}
 	for _, c := range chunks {
@@ -941,19 +979,21 @@ func parseSitemap(body []byte, limit int) (index bool, locs []string) {
 // read one after another, and a slow host's (Django's, uncached, took 2 to
 // 10s each) would otherwise spend the call's whole budget, where the root
 // page's links still answer.
-func (w *Web) sitemapLinks(ctx context.Context, root webRoot, tried *[]string) []webLink {
+func (w *Web) sitemapLinks(ctx context.Context, root webRoot, site *webSite) []webLink {
 	if w.sitemapBudget > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, w.sitemapBudget)
 		defer cancel()
 	}
 	robots := root.origin() + "/robots.txt"
-	*tried = append(*tried, robots+" sitemaps")
+	site.tried = append(site.tried, robots+" sitemaps")
 	var listed []string
-	if body, _, ok := w.probe(ctx, root, robots); ok {
-		listed = robotsSitemaps(body, root)
+	res := w.probeOutcome(ctx, root, robots)
+	site.noteProbe(robots, res)
+	if res.status == probeHit {
+		listed = robotsSitemaps(res.body, root)
 	}
-	walk := &sitemapWalk{w: w, root: root, seen: map[string]bool{}, files: map[string]bool{}}
+	walk := &sitemapWalk{w: w, root: root, site: site, seen: map[string]bool{}, files: map[string]bool{}}
 	for _, loc := range listed {
 		walk.fetch(ctx, loc, 0)
 	}
@@ -964,7 +1004,7 @@ func (w *Web) sitemapLinks(ctx context.Context, root webRoot, tried *[]string) [
 		if len(walk.links) > 0 {
 			break
 		}
-		*tried = append(*tried, loc)
+		site.tried = append(site.tried, loc)
 		walk.fetch(ctx, loc, 0)
 	}
 	return walk.links
@@ -992,21 +1032,34 @@ func robotsSitemaps(body []byte, root webRoot) []string {
 type sitemapWalk struct {
 	w     *Web
 	root  webRoot
+	site  *webSite
 	seen  map[string]bool
 	files map[string]bool
 	links []webLink
 }
 
+func (s *sitemapWalk) markIncomplete() {
+	if s.site != nil {
+		s.site.incomplete = true
+	}
+}
+
 func (s *sitemapWalk) fetch(ctx context.Context, loc string, depth int) {
-	if s.files[loc] || len(s.files) >= webMaxSitemaps || len(s.links) >= webMaxURLs || ctx.Err() != nil {
+	if s.files[loc] {
+		return
+	}
+	if len(s.files) >= webMaxSitemaps || len(s.links) >= webMaxURLs || ctx.Err() != nil {
+		s.markIncomplete()
 		return
 	}
 	s.files[loc] = true
-	body, base, ok := s.w.probe(ctx, s.root, loc) // refuses other hosts, before and after redirects
-	if !ok {
+	res := s.w.probeOutcome(ctx, s.root, loc) // refuses other hosts, before and after redirects
+	s.site.noteProbe(loc, res)
+	if res.status != probeHit {
 		return
 	}
-	index, locs := parseSitemap(gunzipMaybe(body), 2*webMaxURLs)
+	index, locs := parseSitemap(gunzipMaybe(res.body), 2*webMaxURLs)
+	base := res.from
 	if index {
 		if depth < webSitemapDepth {
 			for _, child := range preferScoped(ownLocale(sameHostLocs(locs, base, s.root), s.root), s.root) {
@@ -1023,6 +1076,7 @@ func (s *sitemapWalk) fetch(ctx context.Context, loc string, depth int) {
 		s.seen[linkKey(u)] = true
 		s.links = append(s.links, webLink{url: u})
 		if len(s.links) >= webMaxURLs {
+			s.markIncomplete()
 			return
 		}
 	}
