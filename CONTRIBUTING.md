@@ -35,6 +35,27 @@ Shared production code must remain independent of provider names. Fixture
 updates should only add the provider's entries. Include its README and site
 listings and a changelog entry in the same PR.
 
+### Automatic provider eligibility
+
+New search providers must leave `AutoRank` unset (zero). Admission to
+the default automatic fallback chain and its ordering are maintainer-owned
+decisions, made after implementation review and competitive evaluation.
+An admitted provider remains explicitly selectable and can participate in
+`--multi`, `--random`, or a configured `search_order` when usable.
+
+Provider contributions must not change existing ranks. CI compares the
+proposed merge registry against the target branch. New providers must start
+at zero even on maintainer PRs. Existing rank changes (including removal
+of a ranked provider) require a separate PR authored by the repository
+owner from a branch in this repository and the
+`maintainer:ranking-approved` label. The owner may add the label after
+review; remove it before making further changes that need reevaluation.
+
+Keep registry descriptors as direct constructor returns with literal IDs
+and literal non-negative integer ranks (or omit the rank). The policy
+checker reads these declarations without executing contributor code;
+the regular Go tests verify that they match the effective registry.
+
 ## Submitting a pull request
 
 Keep changes focused, include relevant tests, and preserve existing output
