@@ -6,6 +6,7 @@ export default {
   repo: '1broseidon/ketch',
   tagline: 'web search, code search, docs and scraping for agents',
   built: 'Built in Go, one static binary',
+  family: { label: 'chain.sh', href: 'https://chain.sh' },
   accent: {
     light: { accent: '#0B6A72', soft: '#DFEDEE' },
     dark: { accent: '#5FBAC2', soft: '#14282B' },
