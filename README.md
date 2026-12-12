@@ -1,4 +1,4 @@
-# ketch
+# <img src="site/public/favicon.svg" width="32" height="32" align="absmiddle" alt=""> ketch
 
 [![GitHub Stars](https://img.shields.io/github/stars/1broseidon/ketch?style=social)](https://github.com/1broseidon/ketch/stargazers)
 [![Go Reference](https://pkg.go.dev/badge/github.com/1broseidon/ketch.svg)](https://pkg.go.dev/github.com/1broseidon/ketch)
